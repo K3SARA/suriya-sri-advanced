@@ -6534,12 +6534,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   required
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="">-- Choose Item from Catalog --</option>
-                  {products.map(p => {
-                    const lStock = lorryStockMap.get(p.id)?.stock || 0;
+                  <option value="">-- Choose In-Stock Product --</option>
+                  {products.filter(p => (p.currentStock || 0) > 0).map(p => {
                     return (
                       <option key={p.id} value={p.id}>
-                        {p.name} {lStock <= 0 ? '(0 on Lorry - Out of Stock)' : `(${lStock} on Lorry)`}
+                        {p.name} (In Stock: {p.currentStock} {p.unit})
                       </option>
                     );
                   })}
@@ -6553,8 +6552,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <input
                   type="number"
                   min="1"
+                  max={products.find(p => p.id === preOrderProductId)?.currentStock || 1}
                   value={preOrderQty}
-                  onChange={e => setPreOrderQty(parseInt(e.target.value, 10) || 1)}
+                  onChange={e => {
+                    const maxStock = products.find(p => p.id === preOrderProductId)?.currentStock || 1;
+                    const val = Math.max(1, Math.min(maxStock, parseInt(e.target.value, 10) || 1));
+                    setPreOrderQty(val);
+                  }}
                   required
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center"
                 />

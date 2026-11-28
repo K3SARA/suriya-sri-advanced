@@ -2,52 +2,77 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
   CheckCircle2,
-  XCircle,
-  AlertCircle,
   Search,
   Plus,
-  Filter,
   Boxes,
   Truck,
   Calendar,
   X,
-  FileSpreadsheet,
   PackageCheck,
-  ChevronDown,
   User,
   ShoppingBag,
-  ArrowRight
+  ArrowRight,
+  RotateCcw,
+  ClipboardCheck,
+  AlertCircle
 } from 'lucide-react';
 import { PreOrder, Customer, Product, Route, Lorry } from '../types';
 import { PreOrderService, CustomerService, ProductService, RouteService, LorryService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
 
+type WorkflowStep = 'PRE_ORDER' | 'DELIVER' | 'CONFIRM';
+
+interface StockAvailItem {
+  productId: string;
+  currentStock: number;
+  reservedQty: number;
+  availableForPreOrder: number;
+}
+
+const getTomorrowInputDate = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
 export const PreOrders: React.FC = () => {
   const { formatMoney } = useCurrency();
 
+  const [activeStep, setActiveStep] = useState<WorkflowStep>('PRE_ORDER');
   const [preOrders, setPreOrders] = useState<PreOrder[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [lorries, setLorries] = useState<Lorry[]>([]);
+  const [stockAvail, setStockAvail] = useState<StockAvailItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Filters & View Mode
+  // Step 1 Filters
   const [viewMode, setViewMode] = useState<'ORDERS' | 'ITEMS'>('ORDERS');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'FULFILLED' | 'CANCELLED'>('PENDING');
   const [routeFilter, setRouteFilter] = useState<string>('ALL');
-  const [dateFrom, setDateFrom] = useState<string>('');
-  const [dateTo, setDateTo] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Modals
+  // Step 2: Deliver (Morning Lorry Load) State
+  const [selectedLorryId, setSelectedLorryId] = useState<string>('');
+  const [selectedPreOrderIds, setSelectedPreOrderIds] = useState<string[]>([]);
+  const [loadNotes, setLoadNotes] = useState<string>('');
+  const [loadingLorry, setLoadingLorry] = useState<boolean>(false);
+
+  // Step 3: Confirm (Evening Check) State
+  const [confirmTab, setConfirmTab] = useState<'AWAITING' | 'CONFIRMED'>('AWAITING');
+  const [confirmTarget, setConfirmTarget] = useState<PreOrder | null>(null);
+  const [confirmQuantities, setConfirmQuantities] = useState<Record<string, number>>({});
+  const [confirmNotes, setConfirmNotes] = useState<string>('');
+  const [submittingConfirm, setSubmittingConfirm] = useState<boolean>(false);
+
+  // Modals & Notifications
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [selectedPreOrder, setSelectedPreOrder] = useState<PreOrder | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Form State for New Pre-Order
+  // Step 1 Create Form State
   const [formCustomerId, setFormCustomerId] = useState<string>('');
-  const [formLorryId, setFormLorryId] = useState<string>('');
+  const [formDeliveryDate, setFormDeliveryDate] = useState<string>(getTomorrowInputDate());
   const [formNotes, setFormNotes] = useState<string>('');
   const [formRows, setFormRows] = useState<Array<{ productId: string; quantity: number; unitPrice: number }>>([
     { productId: '', quantity: 1, unitPrice: 0 }
@@ -57,20 +82,25 @@ export const PreOrders: React.FC = () => {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [pos, custs, prods, rts, lrs] = await Promise.all([
+      const [pos, custs, prods, rts, lrs, avail] = await Promise.all([
         PreOrderService.getAll(),
         CustomerService.getAll(),
         ProductService.getAll(),
         RouteService.getAll(),
-        LorryService.getAll()
+        LorryService.getAll(),
+        PreOrderService.getStockAvailability()
       ]);
       setPreOrders(pos);
       setCustomers(custs);
       setProducts(prods.filter(p => !p.isRawMaterial));
       setRoutes(rts);
       setLorries(lrs);
+      setStockAvail(avail);
+      if (!selectedLorryId && lrs.length > 0) {
+        setSelectedLorryId(lrs[0].id);
+      }
     } catch (err: any) {
-      setToastMessage({ type: 'error', text: err.message || 'Failed to load pre-orders' });
+      showToast('error', err.message || 'Failed to load pre-orders');
     } finally {
       setLoading(false);
     }
@@ -82,182 +112,172 @@ export const PreOrders: React.FC = () => {
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToastMessage({ type, text });
-    setTimeout(() => setToastMessage(null), 4000);
+    setTimeout(() => setToastMessage(null), 4500);
   };
 
-  // KPI Calculations
-  const stats = useMemo(() => {
-    const pendingOrders = preOrders.filter(p => p.status === 'PENDING');
-    const totalPendingUnits = pendingOrders.reduce((sum, p) => sum + (p.totalItemsCount || 0), 0);
-    const totalPendingValue = pendingOrders.reduce((sum, p) => sum + (p.totalEstimatedValue || 0), 0);
-    const readyToFulfill = pendingOrders.filter(p => p.hasAvailableStock).length;
+  // Stock availability lookup map
+  const availMap = useMemo(() => {
+    const m = new Map<string, StockAvailItem>();
+    stockAvail.forEach(a => m.set(a.productId, a));
+    return m;
+  }, [stockAvail]);
 
-    return {
-      pendingCount: pendingOrders.length,
-      totalPendingUnits,
-      totalPendingValue,
-      readyToFulfill,
-      fulfilledCount: preOrders.filter(p => p.status === 'FULFILLED').length
-    };
-  }, [preOrders]);
+  // Only products with > 0 available stock can be pre-ordered
+  const inStockProducts = useMemo(() => {
+    return products.filter(p => {
+      const av = availMap.get(p.id);
+      return (av ? av.availableForPreOrder : p.currentStock) > 0;
+    });
+  }, [products, availMap]);
 
-  // Filtered List
-  const filteredPreOrders = useMemo(() => {
-    return preOrders.filter(po => {
-      if (statusFilter !== 'ALL' && po.status !== statusFilter) return false;
-      if (routeFilter !== 'ALL' && po.customer?.routeId !== routeFilter) return false;
+  // Status buckets
+  const pendingOrders = useMemo(() => preOrders.filter(p => p.status === 'PENDING'), [preOrders]);
+  const loadedOrders = useMemo(() => preOrders.filter(p => p.status === 'LOADED'), [preOrders]);
+  const fulfilledOrders = useMemo(() => preOrders.filter(p => p.status === 'FULFILLED'), [preOrders]);
 
-      if (dateFrom || dateTo) {
-        const d = new Date(po.createdAt);
-        const poDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (dateFrom && poDateStr < dateFrom) return false;
-        if (dateTo && poDateStr > dateTo) return false;
-      }
+  // Auto-select pending orders matching the chosen lorry's route when switching lorry or entering Step 2
+  useEffect(() => {
+    const lorry = lorries.find(l => l.id === selectedLorryId);
+    if (!lorry) return;
+    const matching = pendingOrders
+      .filter(po => !lorry.routeId || po.routeId === lorry.routeId || po.customer?.routeId === lorry.routeId)
+      .map(po => po.id);
+    setSelectedPreOrderIds(matching);
+  }, [selectedLorryId, pendingOrders.length]);
 
+  // Filtered Step 1 list
+  const filteredPending = useMemo(() => {
+    return pendingOrders.filter(po => {
+      if (routeFilter !== 'ALL' && (po.routeId || po.customer?.routeId) !== routeFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const matchesNum = po.preOrderNumber.toLowerCase().includes(q);
-        const matchesCust = (po.customer?.name || '').toLowerCase().includes(q) || (po.customer?.code || '').toLowerCase().includes(q);
-        const matchesItems = po.items.some(i => i.product.name.toLowerCase().includes(q) || i.product.sku.toLowerCase().includes(q));
-        if (!matchesNum && !matchesCust && !matchesItems) return false;
+        const matchNum = po.preOrderNumber.toLowerCase().includes(q);
+        const matchCust = (po.customer?.name || '').toLowerCase().includes(q) || (po.customer?.code || '').toLowerCase().includes(q);
+        const matchItem = po.items.some(i => i.product?.name.toLowerCase().includes(q));
+        if (!matchNum && !matchCust && !matchItem) return false;
       }
-
       return true;
     });
-  }, [preOrders, statusFilter, routeFilter, dateFrom, dateTo, searchQuery]);
+  }, [pendingOrders, routeFilter, searchQuery]);
 
-  // Item-Wise Aggregated Summary across filtered pre-orders
+  // Item-wise summary for Step 1
   const itemWiseSummary = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        productId: string;
-        name: string;
-        sku: string;
-        unit: string;
-        totalQty: number;
-        totalValue: number;
-        orderCount: number;
-        warehouseStock: number;
-      }
-    >();
-
-    filteredPreOrders.forEach(po => {
-      const seenInOrder = new Set<string>();
-      (po.items || []).forEach(item => {
-        const pId = item.productId;
-        const prod = products.find(p => p.id === pId) || item.product;
-        const existing = map.get(pId);
-        const qty = Number(item.quantity) || 0;
-        const val = qty * (Number(item.unitPrice) || Number(prod?.unitPrice) || 0);
-
-        if (existing) {
-          existing.totalQty += qty;
-          existing.totalValue += val;
-          if (!seenInOrder.has(pId)) {
-            existing.orderCount += 1;
-            seenInOrder.add(pId);
+    const map = new Map<string, { productId: string; name: string; sku: string; unit: string; totalQty: number; totalValue: number; orderCount: number; avail: number }>();
+    filteredPending.forEach(po => {
+      const seen = new Set<string>();
+      po.items.forEach(item => {
+        const prod = products.find(p => p.id === item.productId) || item.product;
+        const av = availMap.get(item.productId)?.availableForPreOrder ?? (prod?.currentStock || 0);
+        const cur = map.get(item.productId);
+        if (cur) {
+          cur.totalQty += item.quantity;
+          cur.totalValue += item.lineTotal;
+          if (!seen.has(item.productId)) {
+            cur.orderCount += 1;
+            seen.add(item.productId);
           }
         } else {
-          seenInOrder.add(pId);
-          map.set(pId, {
-            productId: pId,
-            name: prod?.name || 'Product',
-            sku: prod?.sku || '—',
+          seen.add(item.productId);
+          map.set(item.productId, {
+            productId: item.productId,
+            name: prod?.name || 'Item',
+            sku: prod?.sku || '',
             unit: prod?.unit || 'Units',
-            totalQty: qty,
-            totalValue: val,
+            totalQty: item.quantity,
+            totalValue: item.lineTotal,
             orderCount: 1,
-            warehouseStock: Number(prod?.currentStock) || 0
+            avail: av
           });
         }
       });
     });
-
     return Array.from(map.values()).sort((a, b) => b.totalQty - a.totalQty);
-  }, [filteredPreOrders, products]);
+  }, [filteredPending, products, availMap]);
 
-  const handleFulfill = async (id: string) => {
-    if (!window.confirm('Mark this pre-order as fulfilled?')) return;
-    try {
-      await PreOrderService.fulfill(id);
-      showToast('success', 'Pre-order marked as fulfilled.');
-      loadData();
-    } catch (err: any) {
-      showToast('error', err.response?.data?.error || err.message || 'Error fulfilling pre-order');
-    }
-  };
+  // Step 2: Aggregated picking list for selected pre-orders
+  const morningPickingList = useMemo(() => {
+    const selectedSet = new Set(selectedPreOrderIds);
+    const map = new Map<string, { productId: string; name: string; sku: string; unit: string; qty: number; warehouseStock: number }>();
+    pendingOrders
+      .filter(po => selectedSet.has(po.id))
+      .forEach(po => {
+        po.items.forEach(item => {
+          const prod = products.find(p => p.id === item.productId) || item.product;
+          const cur = map.get(item.productId);
+          if (cur) {
+            cur.qty += item.quantity;
+          } else {
+            map.set(item.productId, {
+              productId: item.productId,
+              name: prod?.name || 'Item',
+              sku: prod?.sku || '',
+              unit: prod?.unit || 'Units',
+              qty: item.quantity,
+              warehouseStock: prod?.currentStock || 0
+            });
+          }
+        });
+      });
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [selectedPreOrderIds, pendingOrders, products]);
 
-  const handleCancel = async (id: string) => {
-    const reason = window.prompt('Enter cancellation reason (optional):');
-    if (reason === null) return;
-    try {
-      await PreOrderService.cancel(id, reason);
-      showToast('success', 'Pre-order cancelled.');
-      loadData();
-    } catch (err: any) {
-      showToast('error', err.response?.data?.error || err.message || 'Error cancelling pre-order');
-    }
-  };
+  const hasShortageInLoad = morningPickingList.some(item => item.warehouseStock < item.qty);
 
-  // Create Form Helpers
+  // Handlers
   const handleAddFormRow = () => {
     setFormRows(prev => [...prev, { productId: '', quantity: 1, unitPrice: 0 }]);
   };
 
-  const handleRemoveFormRow = (index: number) => {
+  const handleRemoveFormRow = (idx: number) => {
     if (formRows.length === 1) return;
-    setFormRows(prev => prev.filter((_, i) => i !== index));
+    setFormRows(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handleFormRowChange = (index: number, field: string, val: any) => {
-    setFormRows(prev => {
-      const updated = [...prev];
-      if (field === 'productId') {
-        const prod = products.find(p => p.id === val);
-        updated[index] = {
-          ...updated[index],
-          productId: val,
-          unitPrice: prod?.unitPrice || 0
-        };
-      } else {
-        updated[index] = { ...updated[index], [field]: val };
-      }
-      return updated;
-    });
+  const handleFormRowChange = (idx: number, field: string, value: any) => {
+    setFormRows(prev =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (field === 'productId') {
+          const prod = products.find(p => p.id === value);
+          const maxAvail = availMap.get(value)?.availableForPreOrder ?? (prod?.currentStock || 0);
+          return {
+            ...row,
+            productId: value,
+            unitPrice: prod ? prod.unitPrice : 0,
+            quantity: Math.min(row.quantity || 1, Math.max(1, maxAvail))
+          };
+        }
+        if (field === 'quantity') {
+          const prod = products.find(p => p.id === row.productId);
+          const maxAvail = availMap.get(row.productId)?.availableForPreOrder ?? (prod?.currentStock || 9999);
+          const clamped = Math.max(1, Math.min(maxAvail, Number(value) || 1));
+          return { ...row, quantity: clamped };
+        }
+        return { ...row, [field]: value };
+      })
+    );
   };
 
   const handleCreatePreOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formCustomerId) {
-      showToast('error', 'Please select a customer');
-      return;
-    }
+    if (!formCustomerId) return showToast('error', 'Please select a customer.');
     const validRows = formRows.filter(r => r.productId && r.quantity > 0);
-    if (validRows.length === 0) {
-      showToast('error', 'Please add at least one product with quantity > 0');
-      return;
-    }
+    if (validRows.length === 0) return showToast('error', 'Please add at least one in-stock product.');
 
     try {
       setSubmittingForm(true);
       await PreOrderService.create({
         customerId: formCustomerId,
-        lorryId: formLorryId || undefined,
+        deliveryDate: formDeliveryDate || undefined,
         source: 'OFFICE',
         notes: formNotes.trim() || undefined,
-        items: validRows.map(r => ({
-          productId: r.productId,
-          quantity: r.quantity,
-          unitPrice: r.unitPrice
-        }))
+        items: validRows
       });
-
-      showToast('success', 'Pre-order created successfully.');
+      showToast('success', 'Pre-order booked against available stock.');
       setShowCreateModal(false);
       setFormCustomerId('');
-      setFormLorryId('');
       setFormNotes('');
+      setFormDeliveryDate(getTomorrowInputDate());
       setFormRows([{ productId: '', quantity: 1, unitPrice: 0 }]);
       loadData();
     } catch (err: any) {
@@ -267,528 +287,784 @@ export const PreOrders: React.FC = () => {
     }
   };
 
+  const handleCancelPreOrder = async (id: string) => {
+    if (!window.confirm('Cancel this pre-order and release reserved stock?')) return;
+    try {
+      await PreOrderService.cancel(id, 'Cancelled from Pre-Order console');
+      showToast('success', 'Pre-order cancelled and stock released.');
+      loadData();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Error cancelling pre-order');
+    }
+  };
+
+  const handleTogglePreOrderSelection = (id: string) => {
+    setSelectedPreOrderIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const handleLoadLorry = async () => {
+    if (!selectedLorryId) return showToast('error', 'Please select a lorry.');
+    if (selectedPreOrderIds.length === 0) return showToast('error', 'Select at least one pre-order to load.');
+    if (hasShortageInLoad) return showToast('error', 'Insufficient warehouse stock for one or more items.');
+
+    try {
+      setLoadingLorry(true);
+      const res = await PreOrderService.loadLorry({
+        lorryId: selectedLorryId,
+        preOrderIds: selectedPreOrderIds,
+        notes: loadNotes.trim() || undefined
+      });
+      showToast('success', `Loaded ${res.totalUnitsLoaded} units (${res.loadedPreOrdersCount} pre-orders) onto lorry (${res.loadingNumber}).`);
+      setLoadNotes('');
+      await loadData();
+      setActiveStep('CONFIRM');
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Failed to load lorry');
+    } finally {
+      setLoadingLorry(false);
+    }
+  };
+
+  const openConfirmModal = (po: PreOrder) => {
+    const init: Record<string, number> = {};
+    po.items.forEach(item => {
+      init[item.productId] = item.quantity;
+    });
+    setConfirmQuantities(init);
+    setConfirmNotes('');
+    setConfirmTarget(po);
+  };
+
+  const handleConfirmSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirmTarget) return;
+    try {
+      setSubmittingConfirm(true);
+      const payloadItems = confirmTarget.items.map(item => ({
+        productId: item.productId,
+        deliveredQty: confirmQuantities[item.productId] ?? item.quantity
+      }));
+      const res = await PreOrderService.confirm(confirmTarget.id, {
+        items: payloadItems,
+        notes: confirmNotes.trim() || undefined
+      });
+      if (res.totalRejected > 0) {
+        showToast('success', `Confirmed ${res.totalDelivered} delivered. ${res.totalRejected} rejected items returned to warehouse stock.`);
+      } else {
+        showToast('success', `Confirmed all ${res.totalDelivered} items delivered.`);
+      }
+      setConfirmTarget(null);
+      loadData();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Failed to confirm pre-order');
+    } finally {
+      setSubmittingConfirm(false);
+    }
+  };
+
+  const confirmTotalSummary = useMemo(() => {
+    if (!confirmTarget) return { ordered: 0, accepted: 0, rejected: 0 };
+    let ordered = 0;
+    let accepted = 0;
+    confirmTarget.items.forEach(it => {
+      ordered += it.quantity;
+      accepted += confirmQuantities[it.productId] ?? it.quantity;
+    });
+    return { ordered, accepted, rejected: ordered - accepted };
+  }, [confirmTarget, confirmQuantities]);
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 pb-20 md:pb-8 animate-fadeIn">
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed top-5 right-5 z-50 p-4 rounded-2xl shadow-xl border flex items-center gap-3 text-xs sm:text-sm font-semibold transition-all animate-fadeIn ${
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold animate-slideUp ${
             toastMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-emerald-950 text-emerald-50 border-emerald-700/50'
+              : 'bg-rose-950 text-rose-50 border-rose-700/50'
           }`}
         >
           {toastMessage.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           )}
           <span>{toastMessage.text}</span>
         </div>
       )}
 
-      {/* Header Bar */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600 mb-1">
-            <Clock className="w-4 h-4" />
-            <span>Demand & Booking Management</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Pre-Orders & Advance Bookings
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Pre-Order Cycle
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Track customer orders for items currently out of stock. Fulfill seamlessly when stock arrives.
+          <p className="text-sm text-slate-500 mt-0.5">
+            3-step stock-checked booking, morning lorry loading, and evening delivery confirmation.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-bold rounded-2xl shadow-sm transition-all cursor-pointer self-start sm:self-center"
+          className="px-4 py-2.5 bg-slate-900 hover:bg-black active:scale-95 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm transition-all cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>New Pre-Order</span>
         </button>
       </div>
 
-      {/* KPI Stats Cards (Ultra Clean) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-2xs space-y-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Pending Bookings
-          </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-indigo-600">
-              {stats.pendingCount}
+      {/* Ultra-Clean 3-Step Workflow Stepper */}
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveStep('PRE_ORDER')}
+          className={`flex items-center justify-between px-4 py-3 rounded-xl text-left transition-all cursor-pointer ${
+            activeStep === 'PRE_ORDER'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'hover:bg-slate-50 text-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold ${
+              activeStep === 'PRE_ORDER' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              1
             </span>
-            <span className="text-xs text-slate-500 font-medium">orders</span>
+            <div>
+              <div className="text-xs font-bold tracking-tight">Pre-Order</div>
+              <div className={`text-[11px] ${activeStep === 'PRE_ORDER' ? 'text-slate-300' : 'text-slate-400'}`}>
+                Book from in-stock items
+              </div>
+            </div>
           </div>
-        </div>
+          <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold ${
+            activeStep === 'PRE_ORDER' ? 'bg-white/15 text-white' : 'bg-amber-50 text-amber-700'
+          }`}>
+            {pendingOrders.length}
+          </span>
+        </button>
 
-        <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-2xs space-y-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Units Backlogged
-          </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-slate-900">
-              {stats.totalPendingUnits}
+        <button
+          type="button"
+          onClick={() => setActiveStep('DELIVER')}
+          className={`flex items-center justify-between px-4 py-3 rounded-xl text-left transition-all cursor-pointer ${
+            activeStep === 'DELIVER'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'hover:bg-slate-50 text-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold ${
+              activeStep === 'DELIVER' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              2
             </span>
-            <span className="text-xs text-slate-500 font-medium">units</span>
+            <div>
+              <div className="text-xs font-bold tracking-tight">Deliver (Morning Load)</div>
+              <div className={`text-[11px] ${activeStep === 'DELIVER' ? 'text-slate-300' : 'text-slate-400'}`}>
+                Load lorry &amp; dispatch
+              </div>
+            </div>
           </div>
-        </div>
+          <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold ${
+            activeStep === 'DELIVER' ? 'bg-white/15 text-white' : 'bg-blue-50 text-blue-700'
+          }`}>
+            {pendingOrders.length}
+          </span>
+        </button>
 
-        <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-2xs space-y-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Ready to Fulfill
-          </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-emerald-600">
-              {stats.readyToFulfill}
+        <button
+          type="button"
+          onClick={() => setActiveStep('CONFIRM')}
+          className={`flex items-center justify-between px-4 py-3 rounded-xl text-left transition-all cursor-pointer ${
+            activeStep === 'CONFIRM'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'hover:bg-slate-50 text-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold ${
+              activeStep === 'CONFIRM' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              3
             </span>
-            <span className="text-xs text-emerald-700/80 font-medium font-mono">in warehouse</span>
+            <div>
+              <div className="text-xs font-bold tracking-tight">Confirm (Evening Check)</div>
+              <div className={`text-[11px] ${activeStep === 'CONFIRM' ? 'text-slate-300' : 'text-slate-400'}`}>
+                Verify bills &amp; return rejects
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-2xs space-y-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Est. Booking Value
+          <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold ${
+            activeStep === 'CONFIRM' ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-700'
+          }`}>
+            {loadedOrders.length}
           </span>
-          <div className="flex items-baseline gap-1">
-            <span className="text-2xl font-bold font-mono text-slate-900 truncate">
-              {formatMoney(stats.totalPendingValue)}
-            </span>
-          </div>
-        </div>
+        </button>
       </div>
 
-      {/* Filter, Date Range, View Switcher & Search Bar */}
-      <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-2xs space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Segmented View Toggle: Pre-Orders vs Item-Wise */}
-            <div className="inline-flex p-1 bg-slate-100 rounded-2xl border border-slate-200/70 shrink-0">
-              <button
-                type="button"
-                onClick={() => setViewMode('ORDERS')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                  viewMode === 'ORDERS'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Pre-Orders ({filteredPreOrders.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('ITEMS')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                  viewMode === 'ITEMS'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Item-Wise ({itemWiseSummary.length})
-              </button>
-            </div>
-
-            {/* Segmented Status Tabs */}
-            <div className="inline-flex p-1 bg-slate-100 rounded-2xl border border-slate-200/70 shrink-0 overflow-x-auto">
-              {(['PENDING', 'FULFILLED', 'CANCELLED', 'ALL'] as const).map(tab => {
-                const isActive = statusFilter === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setStatusFilter(tab)}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {tab === 'PENDING' ? `Pending (${stats.pendingCount})` : tab}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Date Range Filter */}
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl px-2.5 py-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={e => setDateFrom(e.target.value)}
-                title="From Date"
-                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none w-[112px]"
-              />
-              <span className="text-slate-300 text-xs">–</span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={e => setDateTo(e.target.value)}
-                title="To Date"
-                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none w-[112px]"
-              />
-              {(dateFrom || dateTo) && (
+      {/* ============================================================
+          STEP 1: PRE-ORDER (STOCK-CHECKED BOOKINGS)
+         ============================================================ */}
+      {activeStep === 'PRE_ORDER' && (
+        <div className="space-y-5">
+          {/* Clean Filter Bar */}
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center bg-slate-100 p-1 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => {
-                    setDateFrom('');
-                    setDateTo('');
-                  }}
-                  className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
-                  title="Clear date filter"
+                  onClick={() => setViewMode('ORDERS')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === 'ORDERS' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Orders ({filteredPending.length})
                 </button>
-              )}
-            </div>
-
-            {/* Route filter */}
-            <select
-              value={routeFilter}
-              onChange={e => setRouteFilter(e.target.value)}
-              className="bg-slate-50 border border-slate-200 text-xs font-semibold rounded-2xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0"
-            >
-              <option value="ALL">All Routes</option>
-              {routes.map(r => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
-
-            {/* Search box */}
-            <div className="relative min-w-[200px] flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search pre-order #, customer, item..."
-                className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  onClick={() => setViewMode('ITEMS')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === 'ITEMS' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  By Item ({itemWiseSummary.length})
+                </button>
+              </div>
+
+              <select
+                value={routeFilter}
+                onChange={e => setRouteFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+              >
+                <option value="ALL">All Routes</option>
+                {routes.map(r => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search order #, customer, item..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+              {pendingOrders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStep('DELIVER')}
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <span>Next: Load Lorry</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Main Content Card: Pre-Orders Table OR Item-Wise Summary Table */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-xs text-slate-400 font-medium">
-            Loading pre-orders and inventory availability...
-          </div>
-        ) : viewMode === 'ITEMS' ? (
-          itemWiseSummary.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <Boxes className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-slate-700">No pre-ordered items found</p>
-              <p className="text-xs text-slate-400">Adjust your date, status, or route filter to view items.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/80 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th className="py-3 px-4">Product &amp; SKU</th>
-                    <th className="py-3 px-4 text-center">Pre-Orders</th>
-                    <th className="py-3 px-4 text-right">Total Ordered Qty</th>
-                    <th className="py-3 px-4 text-right">Warehouse Stock</th>
-                    <th className="py-3 px-4 text-center">Availability</th>
-                    <th className="py-3 px-4 text-right">Est. Value</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                  {itemWiseSummary.map(row => {
-                    const shortage = Math.max(0, row.totalQty - row.warehouseStock);
-                    return (
-                      <tr key={row.productId} className="hover:bg-slate-50/70 transition-colors">
+          {/* Step 1 Table */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            {loading ? (
+              <div className="p-12 text-center text-xs text-slate-400">Loading pre-orders...</div>
+            ) : viewMode === 'ITEMS' ? (
+              itemWiseSummary.length === 0 ? (
+                <div className="p-12 text-center text-xs text-slate-400">No pending pre-ordered items.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-3 px-4">Product</th>
+                        <th className="py-3 px-4 text-center">Orders</th>
+                        <th className="py-3 px-4 text-center">Pre-Ordered Qty</th>
+                        <th className="py-3 px-4 text-center">Remaining Free Stock</th>
+                        <th className="py-3 px-4 text-right">Est. Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {itemWiseSummary.map(row => (
+                        <tr key={row.productId} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{row.name}</div>
+                            <div className="text-[11px] font-mono text-slate-400">{row.sku}</div>
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono text-slate-600">{row.orderCount}</td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg">
+                              {row.totalQty} {row.unit}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono text-emerald-700 font-semibold">
+                            {row.avail} {row.unit}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900">
+                            {formatMoney(row.totalValue)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : filteredPending.length === 0 ? (
+              <div className="p-12 text-center space-y-2">
+                <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700">No pending pre-orders</p>
+                <p className="text-xs text-slate-400">Click "New Pre-Order" to book in-stock items for tomorrow&apos;s delivery.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <th className="py-3 px-4">Pre-Order #</th>
+                      <th className="py-3 px-4">Customer</th>
+                      <th className="py-3 px-4">Items</th>
+                      <th className="py-3 px-4 text-right">Est. Total</th>
+                      <th className="py-3 px-4 text-center">Delivery Date</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {filteredPending.map(po => (
+                      <tr key={po.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                          {po.preOrderNumber}
+                          <div className="text-[10px] font-sans font-normal text-slate-400 mt-0.5">
+                            {new Date(po.createdAt).toLocaleDateString()}
+                          </div>
+                        </td>
                         <td className="py-3.5 px-4">
-                          <span className="font-bold text-slate-900 block">{row.name}</span>
-                          <span className="text-[10px] font-mono text-slate-400">{row.sku}</span>
+                          <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{po.customer?.name}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {po.customer?.route?.name || po.customer?.city || 'General'}
+                          </div>
                         </td>
-                        <td className="py-3.5 px-4 text-center font-mono font-semibold text-slate-600">
-                          {row.orderCount}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-extrabold text-slate-900">
-                          {row.totalQty} <span className="text-[10px] font-normal text-slate-400">{row.unit}</span>
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-700">
-                          {row.warehouseStock}
-                        </td>
-                        <td className="py-3.5 px-4 text-center">
-                          {shortage === 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3" /> In Stock
+                        <td className="py-3.5 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPreOrder(po)}
+                            className="text-left hover:text-blue-600 transition cursor-pointer"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {po.items.length} {po.items.length === 1 ? 'item' : 'items'}
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                              Short {shortage}
+                            <span className="text-slate-400 ml-1.5 font-mono">
+                              ({po.totalItemsCount} units)
                             </span>
-                          )}
+                          </button>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
-                          {formatMoney(row.totalValue)}
+                        <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900">
+                          {formatMoney(po.totalEstimatedValue || 0)}
+                        </td>
+                        <td className="py-3.5 px-4 text-center text-slate-600 font-mono text-[11px]">
+                          {po.deliveryDate ? new Date(po.deliveryDate).toLocaleDateString() : 'Tomorrow'}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleCancelPreOrder(po.id)}
+                            className="px-2.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                            title="Cancel pre-order"
+                          >
+                            Cancel
+                          </button>
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : filteredPreOrders.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
-            <Clock className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-sm font-semibold text-slate-700">No pre-orders found</p>
-            <p className="text-xs text-slate-400">
-              {statusFilter === 'PENDING'
-                ? 'All customer pre-orders are currently fulfilled.'
-                : 'No orders match the selected filters.'}
-            </p>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                <tr>
-                  <th className="py-3 px-4">Pre-Order #</th>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Customer & Route</th>
-                  <th className="py-3 px-4">Ordered Items</th>
-                  <th className="py-3 px-4">Warehouse Stock Status</th>
-                  <th className="py-3 px-4">Est. Total</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {filteredPreOrders.map(po => {
-                  const isPending = po.status === 'PENDING';
-                  const isFulfilled = po.status === 'FULFILLED';
-                  const isCancelled = po.status === 'CANCELLED';
+        </div>
+      )}
 
+      {/* ============================================================
+          STEP 2: DELIVER (MORNING LORRY LOAD)
+         ============================================================ */}
+      {activeStep === 'DELIVER' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left: Select Lorry & Pending Pre-Orders */}
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-blue-600" />
+                  <span>1. Select Lorry &amp; Pre-Orders</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Choose the morning lorry and tick the pre-orders to load.
+                </p>
+              </div>
+              <select
+                value={selectedLorryId}
+                onChange={e => setSelectedLorryId(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {lorries.map(l => (
+                  <option key={l.id} value={l.id}>
+                    {l.vehicleNumber} — {l.driverName} ({l.route?.name || 'All Routes'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {pendingOrders.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                No pending pre-orders waiting to be loaded.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                {pendingOrders.map(po => {
+                  const checked = selectedPreOrderIds.includes(po.id);
                   return (
-                    <tr key={po.id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* PreOrder # */}
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono font-bold text-slate-900 block">
-                          {po.preOrderNumber}
-                        </span>
-                        <span className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
-                          {po.source === 'REP' ? (
-                            <>
-                              <Truck className="w-3 h-3 text-blue-500" />
-                              <span>via Rep ({po.lorry?.vehicleNumber || 'Lorry'})</span>
-                            </>
-                          ) : (
-                            <>
-                              <FileSpreadsheet className="w-3 h-3 text-slate-500" />
-                              <span>Office Entry</span>
-                            </>
-                          )}
-                        </span>
-                      </td>
-
-                      {/* Date */}
-                      <td className="py-3.5 px-4 text-slate-500">
-                        {new Date(po.createdAt).toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric'
-                        })}
-                      </td>
-
-                      {/* Customer */}
-                      <td className="py-3.5 px-4">
-                        <span className="font-bold text-slate-900 block truncate max-w-[180px]">
-                          {po.customer?.name}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono block">
-                          {po.customer?.code} • {po.customer?.route?.name || 'Unassigned'}
-                        </span>
-                      </td>
-
-                      {/* Ordered Items (Click to view all items cleanly) */}
-                      <td className="py-3.5 px-4">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPreOrder(po)}
-                          className="w-full max-w-[230px] text-left p-2 -m-2 rounded-xl hover:bg-slate-100/80 transition cursor-pointer group"
-                          title="Click to view all ordered items"
-                        >
-                          <div className="space-y-1">
-                            {po.items.slice(0, 2).map(i => (
-                              <div key={i.id} className="flex items-center justify-between text-[11px] gap-2">
-                                <span className="truncate text-slate-800 group-hover:text-indigo-700">{i.product?.name}</span>
-                                <span className="font-mono font-bold text-slate-900 shrink-0">
-                                  × {i.quantity}
-                                </span>
-                              </div>
-                            ))}
+                    <label
+                      key={po.id}
+                      className={`flex items-center justify-between p-3 rounded-xl border transition-all cursor-pointer ${
+                        checked
+                          ? 'bg-blue-50/50 border-blue-200'
+                          : 'bg-white border-slate-200/70 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleTogglePreOrderSelection(po.id)}
+                          className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-xs text-slate-900">{po.preOrderNumber}</span>
+                            <span className="text-[11px] font-semibold text-slate-600 truncate">
+                              {po.customer?.name}
+                            </span>
                           </div>
-                          <div className="mt-1 flex items-center justify-between text-[10px] font-semibold text-indigo-600">
-                            <span>
-                              {po.items.length > 2
-                                ? `+${po.items.length - 2} more item(s)`
-                                : `${po.items.length} item${po.items.length === 1 ? '' : 's'}`}
-                            </span>
-                            <span className="opacity-75 group-hover:opacity-100">View all →</span>
+                          <div className="text-[11px] text-slate-400">
+                            {po.customer?.route?.name || 'General'} &bull; {po.items.length} items ({po.totalItemsCount} units)
                           </div>
-                        </button>
-                      </td>
-
-                      {/* Warehouse Stock Availability */}
-                      <td className="py-3.5 px-4">
-                        {isPending ? (
-                          po.hasAvailableStock ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>Ready to Fulfill</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>Awaiting Warehouse Stock</span>
-                            </span>
-                          )
-                        ) : isFulfilled ? (
-                          <span className="text-[11px] text-slate-500 font-mono">
-                            Delivered on bill
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-mono">Cancelled</span>
-                        )}
-                      </td>
-
-                      {/* Total */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-xs text-slate-800 shrink-0 ml-2">
                         {formatMoney(po.totalEstimatedValue || 0)}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4 text-center">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-block ${
-                            isPending
-                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70'
-                              : isFulfilled
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {po.status}
-                        </span>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        {isPending ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleFulfill(po.id)}
-                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded-lg border border-emerald-200 transition-all cursor-pointer"
-                              title="Mark this pre-order as fulfilled"
-                            >
-                              Fulfill
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleCancel(po.id)}
-                              className="px-2 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
-                              title="Cancel pre-order"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">—</span>
-                        )}
-                      </td>
-                    </tr>
+                      </span>
+                    </label>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Modal: Create Pre-Order */}
+          {/* Right: Morning Picking Summary & Load Button */}
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between space-y-4">
+            <div className="space-y-4">
+              <div className="pb-3 border-b border-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Boxes className="w-4 h-4 text-slate-700" />
+                  <span>2. Morning Picking List</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Exact quantities to load from warehouse into the lorry.
+                </p>
+              </div>
+
+              {morningPickingList.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Tick pre-orders on the left to build the morning picking list.
+                </div>
+              ) : (
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                      <tr>
+                        <th className="py-2.5 px-3">Product</th>
+                        <th className="py-2.5 px-3 text-center">Load Qty</th>
+                        <th className="py-2.5 px-3 text-right">Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {morningPickingList.map(item => {
+                        const ok = item.warehouseStock >= item.qty;
+                        return (
+                          <tr key={item.productId}>
+                            <td className="py-2.5 px-3 font-medium text-slate-800">{item.name}</td>
+                            <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
+                              {item.qty} {item.unit}
+                            </td>
+                            <td className={`py-2.5 px-3 text-right font-mono font-semibold ${ok ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {item.warehouseStock}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                  Dispatch Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={loadNotes}
+                  onChange={e => setLoadNotes(e.target.value)}
+                  placeholder="e.g. Morning Katugastota pre-order dispatch"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={loadingLorry || selectedPreOrderIds.length === 0 || hasShortageInLoad}
+              onClick={handleLoadLorry}
+              className="w-full py-3 bg-slate-900 hover:bg-black disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
+            >
+              <PackageCheck className="w-4 h-4" />
+              <span>
+                {loadingLorry
+                  ? 'Loading Lorry...'
+                  : `Load Lorry (${selectedPreOrderIds.length} Pre-Orders)`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          STEP 3: CONFIRM (EVENING CHECK & REJECTS RETURN TO STOCK)
+         ============================================================ */}
+      {activeStep === 'CONFIRM' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setConfirmTab('AWAITING')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  confirmTab === 'AWAITING' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Awaiting Evening Check ({loadedOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmTab('CONFIRMED')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  confirmTab === 'CONFIRMED' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Confirmed History ({fulfilledOrders.length})
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 hidden sm:block">
+              Any rejected items marked here are automatically returned to warehouse stock.
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            {confirmTab === 'AWAITING' ? (
+              loadedOrders.length === 0 ? (
+                <div className="p-12 text-center space-y-2">
+                  <ClipboardCheck className="w-8 h-8 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-700">No deliveries awaiting evening confirmation</p>
+                  <p className="text-xs text-slate-400">Load pre-orders in Step 2 first; they will appear here for evening verification.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-3 px-4">Pre-Order #</th>
+                        <th className="py-3 px-4">Customer</th>
+                        <th className="py-3 px-4">Lorry</th>
+                        <th className="py-3 px-4 text-center">Loaded Qty</th>
+                        <th className="py-3 px-4 text-right">Est. Value</th>
+                        <th className="py-3 px-4 text-right">Evening Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {loadedOrders.map(po => (
+                        <tr key={po.id} className="hover:bg-slate-50/70">
+                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{po.preOrderNumber}</td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-semibold text-slate-900">{po.customer?.name}</div>
+                            <div className="text-[11px] text-slate-400">{po.customer?.route?.name || 'General'}</div>
+                          </td>
+                          <td className="py-3.5 px-4 font-mono text-slate-700">
+                            {po.lorry?.vehicleNumber || 'Assigned Lorry'}
+                          </td>
+                          <td className="py-3.5 px-4 text-center font-mono font-bold text-slate-900">
+                            {po.totalItemsCount} units
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900">
+                            {formatMoney(po.totalEstimatedValue || 0)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => openConfirmModal(po)}
+                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              <span>Confirm Delivery</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : fulfilledOrders.length === 0 ? (
+              <div className="p-12 text-center text-xs text-slate-400">No confirmed pre-orders yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <th className="py-3 px-4">Pre-Order #</th>
+                      <th className="py-3 px-4">Customer</th>
+                      <th className="py-3 px-4 text-center">Ordered</th>
+                      <th className="py-3 px-4 text-center">Delivered</th>
+                      <th className="py-3 px-4 text-center">Returned to Stock</th>
+                      <th className="py-3 px-4 text-right">Final Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {fulfilledOrders.map(po => {
+                      const ordered = po.items.reduce((s, i) => s + i.quantity, 0);
+                      const delivered = po.items.reduce((s, i) => s + (i.deliveredQty ?? i.quantity), 0);
+                      const rejected = po.items.reduce((s, i) => s + (i.rejectedQty ?? 0), 0);
+                      return (
+                        <tr key={po.id} className="hover:bg-slate-50/70">
+                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                            {po.preOrderNumber}
+                            <div className="text-[10px] font-sans font-normal text-slate-400">
+                              {po.confirmedAt ? new Date(po.confirmedAt).toLocaleString() : new Date(po.updatedAt).toLocaleDateString()}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 font-semibold text-slate-800">{po.customer?.name}</td>
+                          <td className="py-3.5 px-4 text-center font-mono text-slate-600">{ordered}</td>
+                          <td className="py-3.5 px-4 text-center font-mono font-bold text-emerald-700">{delivered}</td>
+                          <td className="py-3.5 px-4 text-center font-mono">
+                            {rejected > 0 ? (
+                              <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 font-bold border border-amber-200/70">
+                                +{rejected} returned
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">0</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
+                            {formatMoney(po.totalEstimatedValue || 0)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MODAL: CREATE STOCK-CHECKED PRE-ORDER (STEP 1)
+         ============================================================ */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-scaleUp">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-indigo-600" />
-                  <span>Take New Pre-Order</span>
+                  <Clock className="w-4 h-4 text-slate-800" />
+                  <span>New Pre-Order (In-Stock Only)</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Book out-of-stock items for future fulfillment.
+                  Only products with available warehouse stock can be booked.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-xl"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreatePreOrder} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-              {/* Customer Selector */}
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Customer <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={formCustomerId}
-                  onChange={e => setFormCustomerId(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Choose Customer --</option>
-                  {customers.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.code || c.city})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Customer <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formCustomerId}
+                    onChange={e => setFormCustomerId(e.target.value)}
+                    required
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                  >
+                    <option value="">-- Choose Customer --</option>
+                    {customers.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code || c.city})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">
+                    Delivery Date
+                  </label>
+                  <div className="relative">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="date"
+                      value={formDeliveryDate}
+                      onChange={e => setFormDeliveryDate(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                    />
+                  </div>
+                </div>
               </div>
 
-              {/* Items List */}
+              {/* In-Stock Products */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-600">
-                    Pre-Ordered Products <span className="text-rose-500">*</span>
+                    In-Stock Products <span className="text-rose-500">*</span>
                   </label>
                   <button
                     type="button"
                     onClick={handleAddFormRow}
-                    className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Product
+                    <Plus className="w-3.5 h-3.5" /> Add Item
                   </button>
                 </div>
 
                 <div className="space-y-2">
                   {formRows.map((row, index) => {
-                    const selProd = products.find(p => p.id === row.productId);
+                    const maxAvail = row.productId
+                      ? (availMap.get(row.productId)?.availableForPreOrder ?? 0)
+                      : 0;
                     return (
                       <div
                         key={index}
@@ -799,25 +1075,28 @@ export const PreOrders: React.FC = () => {
                             value={row.productId}
                             onChange={e => handleFormRowChange(index, 'productId', e.target.value)}
                             required
-                            className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none"
                           >
-                            <option value="">-- Select Product --</option>
-                            {products.map(p => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} (Stock: {p.currentStock})
-                              </option>
-                            ))}
+                            <option value="">-- Select In-Stock Product --</option>
+                            {inStockProducts.map(p => {
+                              const av = availMap.get(p.id)?.availableForPreOrder ?? p.currentStock;
+                              return (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} (Avail: {av} {p.unit})
+                                </option>
+                              );
+                            })}
                           </select>
                         </div>
 
                         <div className="w-20 shrink-0">
                           <input
                             type="number"
-                            min="1"
+                            min={1}
+                            max={maxAvail || 1}
                             value={row.quantity}
-                            onChange={e => handleFormRowChange(index, 'quantity', parseInt(e.target.value, 10) || 1)}
-                            placeholder="Qty"
-                            className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            onChange={e => handleFormRowChange(index, 'quantity', e.target.value)}
+                            className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold text-center text-slate-900 focus:outline-none"
                           />
                         </div>
 
@@ -825,7 +1104,7 @@ export const PreOrders: React.FC = () => {
                           type="button"
                           onClick={() => handleRemoveFormRow(index)}
                           disabled={formRows.length === 1}
-                          className="p-1 text-slate-400 hover:text-rose-500 rounded-lg disabled:opacity-30"
+                          className="p-1 text-slate-400 hover:text-rose-500 rounded-lg disabled:opacity-30 cursor-pointer"
                         >
                           ✕
                         </button>
@@ -835,21 +1114,17 @@ export const PreOrders: React.FC = () => {
                 </div>
               </div>
 
-              {/* Notes */}
               <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Booking Remarks / Target Date
-                </label>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Notes (Optional)</label>
                 <input
                   type="text"
                   value={formNotes}
                   onChange={e => setFormNotes(e.target.value)}
-                  placeholder="e.g. Needs 5 cases once fresh production arrives on Thursday"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="e.g. Morning delivery before 10 AM"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
                 />
               </div>
 
-              {/* Submit Button */}
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button
                   type="button"
@@ -860,10 +1135,10 @@ export const PreOrders: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingForm}
-                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  disabled={submittingForm || inStockProducts.length === 0}
+                  className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {submittingForm ? 'Saving...' : 'Confirm Pre-Order'}
+                  {submittingForm ? 'Booking...' : 'Confirm Pre-Order'}
                 </button>
               </div>
             </form>
@@ -871,65 +1146,71 @@ export const PreOrders: React.FC = () => {
         </div>
       )}
 
-      {/* Pre-Order Full Items Detail Modal */}
-      {selectedPreOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+      {/* ============================================================
+          MODAL: EVENING DELIVERY CONFIRMATION & REJECT RETURN (STEP 3)
+         ============================================================ */}
+      {confirmTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 font-mono">
-                    {selectedPreOrder.preOrderNumber}
-                  </h3>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200 text-slate-700">
-                    {selectedPreOrder.items.length} Items
-                  </span>
-                </div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <ClipboardCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Evening Delivery Check &bull; {confirmTarget.preOrderNumber}</span>
+                </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {selectedPreOrder.customer?.name} • {new Date(selectedPreOrder.createdAt).toLocaleDateString()}
+                  {confirmTarget.customer?.name} &bull; Adjust accepted qty if customer rejected any items.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedPreOrder(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                onClick={() => setConfirmTarget(null)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-xl cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-3 flex-1">
+            <form onSubmit={handleConfirmSubmit} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
                     <tr>
                       <th className="py-2.5 px-3">Product</th>
-                      <th className="py-2.5 px-3 text-center">Qty</th>
-                      <th className="py-2.5 px-3 text-right">Stock</th>
-                      <th className="py-2.5 px-3 text-right">Total</th>
+                      <th className="py-2.5 px-3 text-center">Ordered</th>
+                      <th className="py-2.5 px-3 text-center">Accepted</th>
+                      <th className="py-2.5 px-3 text-right">Return to Stock</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {selectedPreOrder.items.map(item => {
-                      const prod = products.find(p => p.id === item.productId) || item.product;
-                      const stock = Number(prod?.currentStock) || 0;
-                      const price = Number(item.unitPrice) || Number(prod?.unitPrice) || 0;
+                    {confirmTarget.items.map(item => {
+                      const accepted = confirmQuantities[item.productId] ?? item.quantity;
+                      const rejected = item.quantity - accepted;
                       return (
                         <tr key={item.id}>
-                          <td className="py-2.5 px-3">
-                            <div className="font-semibold text-slate-900">{item.product?.name}</div>
-                            <div className="text-[10px] font-mono text-slate-400">{item.product?.sku}</div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
-                            {item.quantity}
+                          <td className="py-2.5 px-3 font-medium text-slate-800">{item.product?.name}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-500">{item.quantity}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            <input
+                              type="number"
+                              min={0}
+                              max={item.quantity}
+                              value={accepted}
+                              onChange={e => {
+                                const val = Math.max(0, Math.min(item.quantity, parseInt(e.target.value, 10) || 0));
+                                setConfirmQuantities(prev => ({ ...prev, [item.productId]: val }));
+                              }}
+                              className="w-16 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono">
-                            <span className={stock >= item.quantity ? 'text-emerald-600 font-semibold' : 'text-rose-600 font-bold'}>
-                              {stock}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                            {formatMoney(item.quantity * price)}
+                            {rejected > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 font-bold">
+                                <RotateCcw className="w-3 h-3" />+{rejected}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">0</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -938,27 +1219,92 @@ export const PreOrders: React.FC = () => {
                 </table>
               </div>
 
-              {selectedPreOrder.notes && (
-                <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-600">
-                  <strong className="text-slate-800">Notes:</strong> {selectedPreOrder.notes}
+              {confirmTotalSummary.rejected > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900 flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    <strong>{confirmTotalSummary.rejected} rejected units</strong> will be automatically returned to warehouse stock.
+                  </span>
                 </div>
               )}
-            </div>
 
-            <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
-              <div className="text-xs text-slate-500">
-                Est. Total:{' '}
-                <strong className="font-mono text-slate-900 text-sm">
-                  {formatMoney(selectedPreOrder.totalEstimatedValue || 0)}
-                </strong>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Remarks (Optional)</label>
+                <input
+                  type="text"
+                  value={confirmNotes}
+                  onChange={e => setConfirmNotes(e.target.value)}
+                  placeholder="e.g. Shop closed / customer reduced quantity"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setConfirmTarget(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingConfirm}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {submittingConfirm ? 'Confirming...' : 'Confirm & Update Stock'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MODAL: PRE-ORDER DETAIL VIEW
+         ============================================================ */}
+      {selectedPreOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 font-mono">{selectedPreOrder.preOrderNumber}</h3>
+                <p className="text-[11px] text-slate-500">{selectedPreOrder.customer?.name}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPreOrder(null)}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
               >
-                Close
+                <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
+                    <tr>
+                      <th className="py-2 px-3">Product</th>
+                      <th className="py-2 px-3 text-center">Qty</th>
+                      <th className="py-2 px-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {selectedPreOrder.items.map(item => (
+                      <tr key={item.id}>
+                        <td className="py-2 px-3 font-medium text-slate-800">{item.product?.name}</td>
+                        <td className="py-2 px-3 text-center font-mono font-bold text-slate-900">{item.quantity}</td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">{formatMoney(item.lineTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {selectedPreOrder.notes && (
+                <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
+                  <strong className="text-slate-800">Notes:</strong> {selectedPreOrder.notes}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -966,4 +1312,3 @@ export const PreOrders: React.FC = () => {
     </div>
   );
 };
-

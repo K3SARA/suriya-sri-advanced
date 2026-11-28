@@ -288,6 +288,8 @@ export interface PreOrderItem {
   productId: string;
   product: Product;
   quantity: number;
+  deliveredQty?: number;
+  rejectedQty?: number;
   unitPrice: number;
   lineTotal: number;
   createdAt: string;
@@ -300,12 +302,17 @@ export interface PreOrder {
   customer: Customer;
   lorryId?: string | null;
   lorry?: Lorry | null;
+  routeId?: string | null;
+  loadingId?: string | null;
   userId?: string | null;
-  status: 'PENDING' | 'FULFILLED' | 'CANCELLED';
+  status: 'PENDING' | 'LOADED' | 'FULFILLED' | 'CANCELLED';
   source: 'REP' | 'OFFICE';
+  deliveryDate?: string | null;
   notes?: string | null;
   fulfilledOrderId?: string | null;
   fulfilledAt?: string | null;
+  confirmedAt?: string | null;
+  confirmedBy?: string | null;
   createdAt: string;
   updatedAt: string;
   items: PreOrderItem[];

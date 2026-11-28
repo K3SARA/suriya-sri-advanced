@@ -376,12 +376,17 @@ model PreOrder {
   customer         Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
   lorryId          String?
   lorry            Lorry?         @relation(fields: [lorryId], references: [id])
+  routeId          String?
+  loadingId        String?
   userId           String?        // Rep or Office user
-  status           String         @default("PENDING") // PENDING, FULFILLED, CANCELLED
+  status           String         @default("PENDING") // PENDING, LOADED, FULFILLED, CANCELLED
   source           String         @default("REP") // "REP" (Rep Billing) | "OFFICE" (Office Bill Entry)
+  deliveryDate     DateTime?
   notes            String?
   fulfilledOrderId String?        // Linked Sales Bill ID once fulfilled
   fulfilledAt      DateTime?
+  confirmedAt      DateTime?
+  confirmedBy      String?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -389,18 +394,21 @@ model PreOrder {
 
   @@index([customerId, status])
   @@index([status])
+  @@index([loadingId])
 }
 
 model PreOrderItem {
-  id         String   @id @default(uuid())
-  preOrderId String
-  preOrder   PreOrder @relation(fields: [preOrderId], references: [id], onDelete: Cascade)
-  productId  String
-  product    Product  @relation(fields: [productId], references: [id])
-  quantity   Int      // Pre-ordered quantity
-  unitPrice  Float
-  lineTotal  Float
-  createdAt  DateTime @default(now())
+  id           String   @id @default(uuid())
+  preOrderId   String
+  preOrder     PreOrder @relation(fields: [preOrderId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id])
+  quantity     Int      // Pre-ordered quantity
+  deliveredQty Int      @default(0) // Confirmed delivered qty in evening
+  rejectedQty  Int      @default(0) // Rejected by client & returned to stock
+  unitPrice    Float
+  lineTotal    Float
+  createdAt    DateTime @default(now())
 
   @@index([preOrderId])
   @@index([productId])

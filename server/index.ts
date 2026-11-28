@@ -7978,6 +7978,40 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
 // 7.1 PRE-ORDERS / OUT-OF-STOCK ADVANCE BOOKINGS
 // ========================================================
 
+// GET stock availability for Step 1 Pre-Order (current warehouse stock minus already-reserved PENDING pre-orders)
+app.get('/api/pre-orders/stock-availability', async (_req: Request, res: Response) => {
+  try {
+    const [products, pendingItems] = await Promise.all([
+      prisma.product.findMany({ where: { isRawMaterial: false } }),
+      prisma.preOrderItem.findMany({
+        where: { preOrder: { status: 'PENDING' } },
+        select: { productId: true, quantity: true }
+      })
+    ]);
+
+    const reservedMap = new Map<string, number>();
+    for (const item of pendingItems) {
+      reservedMap.set(item.productId, (reservedMap.get(item.productId) || 0) + item.quantity);
+    }
+
+    const availability = products.map(p => {
+      const reservedQty = reservedMap.get(p.id) || 0;
+      const availableForPreOrder = Math.max(0, p.currentStock - reservedQty);
+      return {
+        productId: p.id,
+        currentStock: p.currentStock,
+        reservedQty,
+        availableForPreOrder
+      };
+    });
+
+    res.json(availability);
+  } catch (error: any) {
+    console.error('Error fetching pre-order stock availability:', error);
+    res.status(500).json({ error: error.message || 'Failed to fetch stock availability' });
+  }
+});
+
 // GET all pre-orders (with filters for status, customer, route, search)
 app.get('/api/pre-orders', async (req: Request, res: Response) => {
   try {
@@ -8116,10 +8150,10 @@ app.get('/api/customers/:id/pre-orders', async (req: Request, res: Response) => 
   }
 });
 
-// POST create a pre-order (from RepBilling, BillEntry, or Admin)
+// POST create a pre-order (Step 1: Stock-checked booking from RepBilling, BillEntry, or Admin)
 app.post('/api/pre-orders', async (req: Request, res: Response) => {
   try {
-    const { customerId, lorryId, userId, source = 'REP', notes, items } = req.body;
+    const { customerId, lorryId, routeId, deliveryDate, userId, source = 'REP', notes, items } = req.body;
 
     if (!customerId) {
       return res.status(400).json({ error: 'Customer is required to take a pre-order.' });
@@ -8129,7 +8163,10 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
     }
 
     const createdPreOrder = await prisma.$transaction(async (tx) => {
-      // 1. Generate unique sequential preOrderNumber (e.g. PRE-20261122-0001)
+      // 1. Fetch customer to resolve routeId
+      const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
+
+      // 2. Generate unique sequential preOrderNumber (e.g. PRE-20261122-0001)
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const countToday = await tx.preOrder.count({
         where: {
@@ -8142,32 +8179,65 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
       const seq = String(countToday + 1).padStart(4, '0');
       const preOrderNumber = `PRE-${dateStr}-${seq}`;
 
-      // 2. Fetch products to get accurate unit prices
+      // 3. Fetch products & existing PENDING pre-order reservations to enforce stock-only booking
       const productIds = items.map((i: any) => i.productId);
-      const prods = await tx.product.findMany({
-        where: { id: { in: productIds } }
-      });
+      const [prods, pendingItems] = await Promise.all([
+        tx.product.findMany({ where: { id: { in: productIds } } }),
+        tx.preOrderItem.findMany({
+          where: {
+            productId: { in: productIds },
+            preOrder: { status: 'PENDING' }
+          },
+          select: { productId: true, quantity: true }
+        })
+      ]);
       const prodMap = new Map(prods.map(p => [p.id, p]));
+      const reservedMap = new Map<string, number>();
+      for (const pi of pendingItems) {
+        reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+      }
 
       const preOrderItemsData = items.map((i: any) => {
         const p = prodMap.get(i.productId);
-        const unitPrice = typeof i.unitPrice === 'number' && i.unitPrice >= 0 ? i.unitPrice : (p?.unitPrice || 0);
-        const quantity = parseInt(i.quantity, 10) || 1;
+        if (!p) {
+          throw new Error(`Product not found: ${i.productId}`);
+        }
+        const quantity = parseInt(i.quantity, 10) || 0;
+        if (quantity <= 0) {
+          throw new Error(`Quantity for "${p.name}" must be at least 1.`);
+        }
+        const alreadyReserved = reservedMap.get(p.id) || 0;
+        const availableStock = Math.max(0, p.currentStock - alreadyReserved);
+        if (quantity > availableStock) {
+          throw new Error(`Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
+        }
+        // Track cumulative reservation within the same order
+        reservedMap.set(p.id, alreadyReserved + quantity);
+
+        const unitPrice = typeof i.unitPrice === 'number' && i.unitPrice >= 0 ? i.unitPrice : (p.unitPrice || 0);
         const lineTotal = unitPrice * quantity;
 
         return {
           productId: i.productId,
           quantity,
+          deliveredQty: 0,
+          rejectedQty: 0,
           unitPrice,
           lineTotal
         };
       });
+
+      const defaultTomorrow = new Date();
+      defaultTomorrow.setDate(defaultTomorrow.getDate() + 1);
+      defaultTomorrow.setHours(8, 0, 0, 0);
 
       return tx.preOrder.create({
         data: {
           preOrderNumber,
           customerId,
           lorryId: lorryId || null,
+          routeId: routeId || customer.routeId || null,
+          deliveryDate: deliveryDate ? new Date(deliveryDate) : defaultTomorrow,
           userId: userId || null,
           source: source || 'REP',
           status: 'PENDING',
@@ -8195,7 +8265,312 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
     res.status(201).json(createdPreOrder);
   } catch (error: any) {
     console.error('Error creating pre-order:', error);
-    res.status(500).json({ error: error.message || 'Failed to create pre-order' });
+    res.status(400).json({ error: error.message || 'Failed to create pre-order' });
+  }
+});
+
+// POST Step 2: Load Lorry with selected PENDING pre-orders in the morning
+app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
+  try {
+    const { lorryId, preOrderIds, notes } = req.body;
+    if (!lorryId) {
+      return res.status(400).json({ error: 'Please select a lorry to load.' });
+    }
+    if (!Array.isArray(preOrderIds) || preOrderIds.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one pending pre-order to load.' });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const lorry = await tx.lorry.findUniqueOrThrow({
+        where: { id: lorryId },
+        include: { route: true }
+      });
+
+      const preOrders = await tx.preOrder.findMany({
+        where: { id: { in: preOrderIds }, status: 'PENDING' },
+        include: { items: { include: { product: true } } }
+      });
+
+      if (preOrders.length === 0) {
+        throw new Error('No pending pre-orders found for the selection.');
+      }
+
+      // Aggregate quantities by productId
+      const aggMap = new Map<string, { productId: string; name: string; unit: string; currentStock: number; qty: number }>();
+      for (const po of preOrders) {
+        for (const item of po.items) {
+          const cur = aggMap.get(item.productId) || {
+            productId: item.productId,
+            name: item.product.name,
+            unit: item.product.unit,
+            currentStock: item.product.currentStock,
+            qty: 0
+          };
+          cur.qty += item.quantity;
+          aggMap.set(item.productId, cur);
+        }
+      }
+
+      // Check warehouse stock availability
+      for (const entry of aggMap.values()) {
+        if (entry.currentStock < entry.qty) {
+          throw new Error(`Insufficient warehouse stock for "${entry.name}". Available: ${entry.currentStock} ${entry.unit}, required: ${entry.qty}.`);
+        }
+      }
+
+      // Reuse active LOADED lorryLoading if one exists, otherwise create a new morning loading sheet
+      let loading = await tx.lorryLoading.findFirst({
+        where: { lorryId, status: { in: ['LOADED', 'IN_TRANSIT'] } },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (!loading) {
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const countToday = await tx.lorryLoading.count({
+          where: { createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }
+        });
+        const loadingNumber = `LOAD-${todayStr}-${String(countToday + 1).padStart(3, '0')}`;
+
+        loading = await tx.lorryLoading.create({
+          data: {
+            loadingNumber,
+            lorryId,
+            routeId: lorry.routeId,
+            status: 'LOADED',
+            notes: notes?.trim() || `Morning Pre-Order Load (${preOrders.length} pre-orders)`
+          }
+        });
+      }
+
+      let addedUnits = 0;
+
+      for (const entry of aggMap.values()) {
+        addedUnits += entry.qty;
+
+        // 1. Deduct warehouse stock
+        await tx.product.update({
+          where: { id: entry.productId },
+          data: { currentStock: { decrement: entry.qty } }
+        });
+
+        // 2. Record StockMovement
+        await tx.stockMovement.create({
+          data: {
+            productId: entry.productId,
+            type: 'LORRY_LOAD',
+            quantity: -entry.qty,
+            isFreeIssue: false,
+            referenceId: loading.loadingNumber,
+            notes: `Pre-Order Morning Load for Lorry ${lorry.vehicleNumber}`
+          }
+        });
+
+        // 3. Upsert LorryStock
+        const existingLorryStock = await tx.lorryStock.findUnique({
+          where: { lorryId_productId: { lorryId, productId: entry.productId } }
+        });
+        if (existingLorryStock) {
+          await tx.lorryStock.update({
+            where: { id: existingLorryStock.id },
+            data: { quantity: { increment: entry.qty } }
+          });
+        } else {
+          await tx.lorryStock.create({
+            data: { lorryId, productId: entry.productId, quantity: entry.qty, freeQuantity: 0 }
+          });
+        }
+
+        // 4. Upsert LorryLoadingItem
+        const existingLoadingItem = await tx.lorryLoadingItem.findFirst({
+          where: { loadingId: loading.id, productId: entry.productId }
+        });
+        if (existingLoadingItem) {
+          await tx.lorryLoadingItem.update({
+            where: { id: existingLoadingItem.id },
+            data: { loadedQty: { increment: entry.qty } }
+          });
+        } else {
+          await tx.lorryLoadingItem.create({
+            data: {
+              loadingId: loading.id,
+              productId: entry.productId,
+              loadedQty: entry.qty,
+              loadedFreeQty: 0
+            }
+          });
+        }
+      }
+
+      await tx.lorryLoading.update({
+        where: { id: loading.id },
+        data: { totalLoadedItems: { increment: addedUnits } }
+      });
+
+      // Mark pre-orders as LOADED
+      for (const po of preOrders) {
+        await tx.preOrder.update({
+          where: { id: po.id },
+          data: {
+            status: 'LOADED',
+            lorryId,
+            loadingId: loading.id
+          }
+        });
+        for (const item of po.items) {
+          await tx.preOrderItem.update({
+            where: { id: item.id },
+            data: { deliveredQty: item.quantity, rejectedQty: 0 }
+          });
+        }
+      }
+
+      return {
+        loadingNumber: loading.loadingNumber,
+        loadingId: loading.id,
+        loadedPreOrdersCount: preOrders.length,
+        totalUnitsLoaded: addedUnits
+      };
+    });
+
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error loading pre-orders to lorry:', error);
+    res.status(400).json({ error: error.message || 'Failed to load pre-orders onto lorry' });
+  }
+});
+
+// POST Step 3: Evening Confirmation — confirm delivered quantities & return any client-rejected items back to warehouse stock
+app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { items, confirmedBy, notes } = req.body;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const po = await tx.preOrder.findUnique({
+        where: { id },
+        include: {
+          customer: true,
+          items: { include: { product: true } }
+        }
+      });
+
+      if (!po) {
+        throw new Error('Pre-order not found.');
+      }
+      if (po.status === 'FULFILLED') {
+        throw new Error('This pre-order has already been confirmed.');
+      }
+      if (po.status === 'CANCELLED') {
+        throw new Error('Cannot confirm a cancelled pre-order.');
+      }
+
+      const inputMap = new Map<string, number>();
+      if (Array.isArray(items)) {
+        for (const it of items) {
+          if (it.productId) {
+            inputMap.set(it.productId, Math.max(0, parseInt(it.deliveredQty, 10) || 0));
+          }
+        }
+      }
+
+      let totalDelivered = 0;
+      let totalRejected = 0;
+
+      for (const poItem of po.items) {
+        const rawDelivered = inputMap.has(poItem.productId)
+          ? (inputMap.get(poItem.productId) as number)
+          : poItem.quantity;
+        const deliveredQty = Math.max(0, Math.min(poItem.quantity, rawDelivered));
+        const rejectedQty = poItem.quantity - deliveredQty;
+
+        totalDelivered += deliveredQty;
+        totalRejected += rejectedQty;
+
+        await tx.preOrderItem.update({
+          where: { id: poItem.id },
+          data: {
+            deliveredQty,
+            rejectedQty,
+            lineTotal: deliveredQty * poItem.unitPrice
+          }
+        });
+
+        // Return any client-rejected items back to warehouse stock
+        if (rejectedQty > 0) {
+          await tx.product.update({
+            where: { id: poItem.productId },
+            data: { currentStock: { increment: rejectedQty } }
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              productId: poItem.productId,
+              type: 'PREORDER_REJECT_RETURN',
+              quantity: rejectedQty,
+              isFreeIssue: false,
+              referenceId: po.preOrderNumber,
+              notes: `Returned ${rejectedQty} ${poItem.product.unit} rejected by ${po.customer?.name || 'Customer'} (${po.preOrderNumber})`
+            }
+          });
+
+          // If this pre-order was loaded on a lorry, also adjust lorry stock & loading item returnedQty
+          if (po.lorryId) {
+            const lorryStock = await tx.lorryStock.findUnique({
+              where: { lorryId_productId: { lorryId: po.lorryId, productId: poItem.productId } }
+            });
+            if (lorryStock && lorryStock.quantity > 0) {
+              const dec = Math.min(lorryStock.quantity, rejectedQty);
+              await tx.lorryStock.update({
+                where: { id: lorryStock.id },
+                data: { quantity: { decrement: dec } }
+              });
+            }
+          }
+          if (po.loadingId) {
+            const loadingItem = await tx.lorryLoadingItem.findFirst({
+              where: { loadingId: po.loadingId, productId: poItem.productId }
+            });
+            if (loadingItem) {
+              await tx.lorryLoadingItem.update({
+                where: { id: loadingItem.id },
+                data: { returnedQty: { increment: rejectedQty } }
+              });
+            }
+          }
+        }
+      }
+
+      const confirmNote = totalRejected > 0
+        ? `Evening Confirmed: ${totalDelivered} delivered, ${totalRejected} rejected & returned to stock${notes ? ` (${notes})` : ''}`
+        : `Evening Confirmed: All ${totalDelivered} units delivered${notes ? ` (${notes})` : ''}`;
+
+      const updated = await tx.preOrder.update({
+        where: { id },
+        data: {
+          status: 'FULFILLED',
+          confirmedAt: new Date(),
+          fulfilledAt: new Date(),
+          confirmedBy: confirmedBy || 'Evening Check',
+          notes: po.notes ? `${po.notes} | ${confirmNote}` : confirmNote
+        },
+        include: {
+          customer: { include: { route: true } },
+          lorry: true,
+          items: { include: { product: true } }
+        }
+      });
+
+      return {
+        preOrder: updated,
+        totalDelivered,
+        totalRejected
+      };
+    });
+
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error confirming pre-order:', error);
+    res.status(400).json({ error: error.message || 'Failed to confirm pre-order' });
   }
 });
 

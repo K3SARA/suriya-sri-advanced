@@ -831,16 +831,24 @@ export const LorryTransferService = {
 export const PreOrderService = {
   getAll: (params?: { status?: string; customerId?: string; search?: string; routeId?: string }) =>
     api.get<PreOrder[]>('/pre-orders', { params }).then(r => r.data),
+  getStockAvailability: () =>
+    api.get<{ productId: string; currentStock: number; reservedQty: number; availableForPreOrder: number }[]>('/pre-orders/stock-availability').then(r => r.data),
   getByCustomer: (customerId: string, status?: string) =>
     api.get<PreOrder[]>(`/customers/${customerId}/pre-orders`, { params: { status } }).then(r => r.data),
   create: (payload: {
     customerId: string;
     lorryId?: string;
+    routeId?: string;
+    deliveryDate?: string;
     userId?: string;
     source?: 'REP' | 'OFFICE';
     notes?: string;
     items: { productId: string; quantity: number; unitPrice?: number }[];
   }) => api.post<PreOrder>('/pre-orders', payload).then(r => r.data),
+  loadLorry: (payload: { lorryId: string; preOrderIds: string[]; notes?: string }) =>
+    api.post<{ loadingNumber: string; loadingId: string; loadedPreOrdersCount: number; totalUnitsLoaded: number }>('/pre-orders/load-lorry', payload).then(r => r.data),
+  confirm: (id: string, payload: { items: { productId: string; deliveredQty: number }[]; confirmedBy?: string; notes?: string }) =>
+    api.post<{ preOrder: PreOrder; totalDelivered: number; totalRejected: number }>(`/pre-orders/${id}/confirm`, payload).then(r => r.data),
   fulfill: (id: string, payload?: { orderId?: string }) =>
     api.post<PreOrder>(`/pre-orders/${id}/fulfill`, payload).then(r => r.data),
   cancel: (id: string, reason?: string) =>
