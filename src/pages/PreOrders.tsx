@@ -50,6 +50,8 @@ export const PreOrders: React.FC = () => {
   // Step 1 Filters
   const [viewMode, setViewMode] = useState<'ORDERS' | 'ITEMS'>('ORDERS');
   const [routeFilter, setRouteFilter] = useState<string>('ALL');
+  const [dateTimeFrom, setDateTimeFrom] = useState<string>('');
+  const [dateTimeTo, setDateTimeTo] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Step 2: Deliver (Morning Lorry Load) State
@@ -147,8 +149,16 @@ export const PreOrders: React.FC = () => {
 
   // Filtered Step 1 list
   const filteredPending = useMemo(() => {
+    const fromTs = dateTimeFrom ? new Date(dateTimeFrom).getTime() : null;
+    const toTs = dateTimeTo ? new Date(dateTimeTo).getTime() : null;
+
     return pendingOrders.filter(po => {
       if (routeFilter !== 'ALL' && (po.routeId || po.customer?.routeId) !== routeFilter) return false;
+      if (fromTs || toTs) {
+        const createdTs = new Date(po.createdAt).getTime();
+        if (fromTs && createdTs < fromTs) return false;
+        if (toTs && createdTs > toTs) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchNum = po.preOrderNumber.toLowerCase().includes(q);
@@ -158,7 +168,7 @@ export const PreOrders: React.FC = () => {
       }
       return true;
     });
-  }, [pendingOrders, routeFilter, searchQuery]);
+  }, [pendingOrders, routeFilter, dateTimeFrom, dateTimeTo, searchQuery]);
 
   // Item-wise summary for Step 1
   const itemWiseSummary = useMemo(() => {
@@ -374,7 +384,7 @@ export const PreOrders: React.FC = () => {
   }, [confirmTarget, confirmQuantities]);
 
   return (
-    <div className="space-y-6 pb-20 md:pb-8 animate-fadeIn">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6 pb-20 md:pb-8 animate-fadeIn">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -543,6 +553,39 @@ export const PreOrders: React.FC = () => {
                   <option key={r.id} value={r.id}>{r.name}</option>
                 ))}
               </select>
+
+              {/* Date & Time Range Filter */}
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  type="datetime-local"
+                  value={dateTimeFrom}
+                  onChange={e => setDateTimeFrom(e.target.value)}
+                  title="From Date & Time"
+                  className="bg-transparent text-[11px] font-medium text-slate-700 focus:outline-none"
+                />
+                <span className="text-slate-300 text-xs">–</span>
+                <input
+                  type="datetime-local"
+                  value={dateTimeTo}
+                  onChange={e => setDateTimeTo(e.target.value)}
+                  title="To Date & Time"
+                  className="bg-transparent text-[11px] font-medium text-slate-700 focus:outline-none"
+                />
+                {(dateTimeFrom || dateTimeTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateTimeFrom('');
+                      setDateTimeTo('');
+                    }}
+                    className="ml-1 text-[10px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Clear date & time filter"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
