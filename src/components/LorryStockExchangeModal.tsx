@@ -298,7 +298,7 @@ export const LorryStockExchangeModal: React.FC<LorryStockExchangeModalProps> = (
           </style>
         </head>
         <body>
-          <h2>M&S Enterprises - Lorry Stock Transfer Slip</h2>
+          <h2>Suriya Sri Holdings - Lorry Stock Transfer Slip</h2>
           <p>Slip Number: <strong>${transferNumber}</strong></p>
           <p>Date: ${new Date().toLocaleString('en-GB')}</p>
           <p>Source Lorry: <strong>${fromLorry?.vehicleNumber}</strong> (${fromLorry?.driverName})</p>

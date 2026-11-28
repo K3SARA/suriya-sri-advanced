@@ -1210,7 +1210,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           </style>
         </head>
         <body>
-          <h2>M&S Enterprises - Lorry Stock Available to Bill</h2>
+          <h2>Suriya Sri Holdings - Lorry Stock Available to Bill</h2>
           <p>Vehicle: <strong>${selectedLorry?.vehicleNumber || 'Lorry'}</strong> | Driver: <strong>${selectedLorry?.driverName || 'Driver'}</strong></p>
           <p>Date: ${new Date().toLocaleString('en-GB')}</p>
           <table>

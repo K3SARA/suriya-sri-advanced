@@ -62,7 +62,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 720,
     backgroundColor: '#F1F3F6',
-    title: 'M&S Enterprises',
+    title: 'Suriya Sri Holdings',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     autoHideMenuBar: true,
     webPreferences: {

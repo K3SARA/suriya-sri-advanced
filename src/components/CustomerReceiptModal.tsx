@@ -111,16 +111,22 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
           <div className="text-center pb-4 border-b border-dashed border-slate-200">
             <div className="flex justify-center mb-1.5">
               <img
-                src="/ms-logo.png"
-                alt="M&S Enterprises"
+                src="/pepsi-logo.png"
+                alt="Suriya Sri Holdings"
                 className="w-16 h-16 object-contain rounded-xl border border-slate-100 shadow-2xs"
               />
             </div>
             <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
-              M&S Enterprises
+              Suriya Sri Holdings
             </h2>
             <p className="text-[11px] text-slate-500 font-medium">
-              115/1A1, Udumulla Road, Himbutana, Angoda • Tel: 0773669913 / 0707077551
+              431 Madawala Road, Nawayalathenna, Katugastota
+            </p>
+            <p className="text-[11px] text-slate-500 font-medium">
+              Tel: 077 022 2802 / 077 161 6370 / 075 777 8222
+            </p>
+            <p className="text-[10.5px] text-slate-500 font-medium">
+              Email: suriyasriholdings@gmail.com
             </p>
             <div className="mt-2 inline-block px-3 py-1 bg-emerald-50 text-emerald-700 font-mono font-bold text-xs rounded-full border border-emerald-200/60">
               Receipt: {payment.receiptNumber}

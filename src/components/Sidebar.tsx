@@ -126,14 +126,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-white p-1 border-2 border-[#C59B27]/40 shadow-sm shadow-[#0C3B9B]/15 flex items-center justify-center shrink-0">
               <img
-                src="/ms-logo.png"
-                alt="M&S Enterprises"
+                src="/pepsi-logo.png"
+                alt="Suriya Sri Holdings"
                 className="w-full h-full object-contain"
               />
             </div>
             <div>
               <h1 className="font-extrabold text-slate-900 text-[15px] tracking-tight leading-snug">
-                M&amp;S Enterprises
+                Suriya Sri Holdings
               </h1>
               <span className="text-[11px] font-semibold text-amber-700/90 block -mt-0.5">
                 Distributor Console

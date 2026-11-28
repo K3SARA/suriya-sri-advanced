@@ -259,27 +259,30 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             <div className="receipt-80mm max-w-[320px] w-full mx-auto bg-white p-3.5 sm:p-4 shadow-sm border border-slate-200 rounded-xl text-black font-mono text-[11px] leading-tight select-text">
               {/* Receipt Logo & Header */}
               <div className="text-center space-y-1 pb-2">
-                {/* M&S Enterprises Logo */}
+                {/* Suriya Sri Holdings Logo */}
                 <div className="flex justify-center mb-1.5">
                   <img
-                    src="/ms-logo.png"
-                    alt="M&S Enterprises"
+                    src="/pepsi-logo.png"
+                    alt="Suriya Sri Holdings"
                     className="w-16 h-16 sm:w-20 sm:h-20 object-contain mx-auto rounded-xl border border-slate-200/60 shadow-2xs print:border-none"
                   />
                 </div>
 
                 <h2 className="text-sm sm:text-base font-black tracking-wider uppercase text-black leading-tight">
-                  {companySettings?.companyName || 'M&S Enterprises'}
+                  {companySettings?.companyName || 'Suriya Sri Holdings'}
                 </h2>
                 
                 <p className="text-[10px] sm:text-[10.5px] text-black font-medium leading-tight">
-                  {companySettings?.address || '115/1A1, Udumulla Road, Himbutana, Angoda'}
+                  {companySettings?.address || '431 Madawala Road, Nawayalathenna, Katugastota'}
                 </p>
                 <p className="text-[10px] sm:text-[10.5px] text-black font-bold">
-                  Tel: {companySettings?.phone || '0773669913 / 0707077551'}
+                  Tel: {companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}
+                </p>
+                <p className="text-[9.5px] sm:text-[10px] text-black font-medium">
+                  Email: {companySettings?.email || 'suriyasriholdings@gmail.com'}
                 </p>
                 {companySettings?.registrationNumber && (
-                  <p className="text-[9px] text-black">Reg/VAT: {companySettings.registrationNumber}</p>
+                  <p className="text-[9px] text-black">Reg No: {companySettings.registrationNumber}</p>
                 )}
               </div>
 
@@ -589,20 +592,28 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <div className="text-left sm:text-right space-y-2">
                   <div className="flex items-center gap-3 sm:justify-end">
                     <img
-                      src="/ms-logo.png"
-                      alt="M&S Enterprises"
+                      src="/pepsi-logo.png"
+                      alt="Suriya Sri Holdings"
                       className="w-12 h-12 object-contain rounded-xl border border-slate-100 shadow-2xs shrink-0"
                     />
                     <div>
                       <h3 className="font-bold text-sm text-slate-900">
-                        {companySettings?.companyName || 'M&S Enterprises'}
+                        {companySettings?.companyName || 'Suriya Sri Holdings'}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        {companySettings?.address || '115/1A1, Udumulla Road, Himbutana, Angoda'}
+                        {companySettings?.address || '431 Madawala Road, Nawayalathenna, Katugastota'}
                       </p>
                       <p className="text-xs text-slate-500 font-mono">
-                        Tel: {companySettings?.phone || '0773669913 / 0707077551'}
+                        Tel: {companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}
                       </p>
+                      <p className="text-xs text-slate-500">
+                        Email: {companySettings?.email || 'suriyasriholdings@gmail.com'}
+                      </p>
+                      {companySettings?.registrationNumber && (
+                        <p className="text-xs text-slate-500 font-mono">
+                          Reg No: {companySettings.registrationNumber}
+                        </p>
+                      )}
                     </div>
                   </div>
 

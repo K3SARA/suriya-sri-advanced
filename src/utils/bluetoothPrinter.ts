@@ -163,14 +163,15 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'M&S Enterprises');
+  addLine(settings?.companyName || 'Suriya Sri Holdings');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
-  addLine(settings?.address || '115/1A1, Udumulla Road, Himbutana, Angoda');
-  addLine(`Tel: ${settings?.phone || '0773669913 / 0707077551'}`);
+  addLine(settings?.address || '431 Madawala Road, Nawayalathenna, Katugastota');
+  addLine(`Tel: ${settings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}`);
+  addLine(`Email: ${settings?.email || 'suriyasriholdings@gmail.com'}`);
   if (settings?.registrationNumber) {
-    addLine(`Reg/VAT: ${settings.registrationNumber}`);
+    addLine(`Reg No: ${settings.registrationNumber}`);
   }
 
   const isPureReturn = (!order.items || order.items.length === 0) && (order.returns && order.returns.length > 0);
@@ -427,14 +428,15 @@ export function build80mmEscPosBillsSummary(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'M&S Enterprises');
+  addLine(settings?.companyName || 'Suriya Sri Holdings');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
-  addLine(settings?.address || '115/1A1, Udumulla Road, Himbutana, Angoda');
-  addLine(`Tel: ${settings?.phone || '0773669913 / 0707077551'}`);
+  addLine(settings?.address || '431 Madawala Road, Nawayalathenna, Katugastota');
+  addLine(`Tel: ${settings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}`);
+  addLine(`Email: ${settings?.email || 'suriyasriholdings@gmail.com'}`);
   if (settings?.registrationNumber) {
-    addLine(`Reg/VAT: ${settings.registrationNumber}`);
+    addLine(`Reg No: ${settings.registrationNumber}`);
   }
 
   addLine(dividerLine('='));
@@ -591,11 +593,12 @@ export function build80mmEscPosPaymentReceipt(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'M&S Enterprises');
+  addLine(settings?.companyName || 'Suriya Sri Holdings');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
-  addLine(settings?.address || '115/1A1, Udumulla Road, Himbutana, Angoda');
-  addLine(`Tel: ${settings?.phone || '0773669913 / 0707077551'}`);
+  addLine(settings?.address || '431 Madawala Road, Nawayalathenna, Katugastota');
+  addLine(`Tel: ${settings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}`);
+  addLine(`Email: ${settings?.email || 'suriyasriholdings@gmail.com'}`);
   addLine(dividerLine('='));
   addBytes(COMMANDS.BOLD_ON);
   addLine('*** OFFICIAL PAYMENT RECEIPT ***');

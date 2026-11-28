@@ -149,10 +149,10 @@ export const AppContent: React.FC = () => {
             {!isDesktopSidebarOpen && (
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-lg bg-white p-0.5 border border-[#C59B27]/40 flex items-center justify-center shrink-0">
-                  <img src="/ms-logo.png" alt="M&S Enterprises" className="w-full h-full object-contain" />
+                  <img src="/pepsi-logo.png" alt="Suriya Sri Holdings" className="w-full h-full object-contain" />
                 </div>
                 <span className="font-bold text-slate-900 text-sm tracking-tight">
-                  M&amp;S Enterprises
+                  Suriya Sri Holdings
                 </span>
               </div>
             )}
@@ -181,10 +181,10 @@ export const AppContent: React.FC = () => {
             </button>
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-white p-0.5 border border-[#C59B27]/40 flex items-center justify-center shrink-0 shadow-2xs">
-                <img src="/ms-logo.png" alt="M&S Enterprises" className="w-full h-full object-contain" />
+                <img src="/pepsi-logo.png" alt="Suriya Sri Holdings" className="w-full h-full object-contain" />
               </div>
               <span className="font-bold text-slate-900 text-base tracking-tight">
-                M&amp;S Enterprises
+                Suriya Sri Holdings
               </span>
             </div>
           </div>

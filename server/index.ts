@@ -120,11 +120,11 @@ app.use('/api', (req, res, next) => {
 const SETTINGS_FILE = path.join(__dirname, '../settings.json');
 
 const defaultSettings = {
-  companyName: 'M&S Enterprises',
+  companyName: 'Suriya Sri Holdings',
   tagline: 'Wholesale Distribution & Fleet Console',
-  phone: '0773669913 / 0707077551',
-  email: 'msenterprises@gmail.com',
-  address: '115/1A1, Udumulla Road, Himbutana, Angoda',
+  phone: '077 022 2802 / 077 161 6370 / 075 777 8222',
+  email: 'suriyasriholdings@gmail.com',
+  address: '431 Madawala Road, Nawayalathenna, Katugastota',
   registrationNumber: '',
   invoiceFooterNote: 'Goods received in fresh & satisfactory condition. Thank you for your business!',
   defaultCurrency: 'LKR',
@@ -1803,7 +1803,7 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
 
     const backupPayload = {
       version: '1.0.0',
-      system: 'M&S Enterprises Management System',
+      system: 'Suriya Sri Holdings Management System',
       exportedAt: new Date().toISOString(),
       counts: {
         users: users.length,
@@ -3655,8 +3655,8 @@ app.get('/api/routes/:id/optimized', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Route not found.' });
     }
 
-    // Default depot Himbutana, Angoda M&S Enterprises
-    const DEPOT_COORDS = { lat: 6.9271, lng: 79.9298, name: 'M&S Enterprises Angoda Depot' };
+    // Default depot Katugastota Suriya Sri Holdings
+    const DEPOT_COORDS = { lat: 7.3340, lng: 80.6258, name: 'Suriya Sri Holdings Katugastota Depot' };
 
     let startLat = DEPOT_COORDS.lat;
     let startLng = DEPOT_COORDS.lng;

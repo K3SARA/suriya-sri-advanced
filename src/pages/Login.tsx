@@ -207,34 +207,34 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       {/* Top Left Brand Badge */}
       <div className="absolute top-6 left-6 sm:top-8 sm:left-10 z-20 flex items-center gap-3 bg-white/10 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/15">
         <img
-          src="/ms-logo.png"
-          alt="M&S Enterprises"
+          src="/pepsi-logo.png"
+          alt="Suriya Sri Holdings"
           className="h-8 sm:h-9 w-auto object-contain rounded-lg drop-shadow-xs select-none"
         />
         <div className="hidden sm:block">
-          <span className="text-white font-bold text-xs tracking-tight block">M&S Enterprises</span>
-          <span className="text-amber-300 text-[10px] font-medium block">Himbutana, Angoda</span>
+          <span className="text-white font-bold text-xs tracking-tight block">Suriya Sri Holdings</span>
+          <span className="text-amber-300 text-[10px] font-medium block">Nawayalathenna, Katugastota</span>
         </div>
       </div>
 
       {/* Hyper-Minimal Container (Blue & Gold Accents) */}
       <div className="w-full max-w-[390px] sm:max-w-[420px] bg-white rounded-2xl shadow-2xl p-7 sm:p-10 relative z-10 border-t-4 border-[#C59B27]">
-        {/* M&S Enterprises Circular Emblem */}
+        {/* Suriya Sri Holdings Circular Emblem */}
         <div className="flex justify-center mb-3">
           <div className="p-2 rounded-2xl bg-white shadow-md border border-amber-200/60">
             <img
-              src="/ms-logo.png"
-              alt="M&S Enterprises"
+              src="/pepsi-logo.png"
+              alt="Suriya Sri Holdings"
               className="w-20 h-20 sm:w-24 sm:h-24 object-contain select-none transition-transform hover:scale-105 duration-300"
             />
           </div>
         </div>
 
         <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 text-center mb-1">
-          M&amp;S Enterprises
+          Suriya Sri Holdings
         </h1>
         <p className="text-[11.5px] text-amber-700 font-semibold text-center mb-5 tracking-wide">
-          Wholesale Distribution &bull; Himbutana, Angoda
+          Wholesale Distribution &bull; Nawayalathenna, Katugastota
         </p>
 
         {/* Portal Quick Selector Tabs */}
@@ -353,7 +353,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               disabled={loading}
               className="w-full bg-[#0C3B9B] hover:bg-[#082C78] text-white font-bold text-xs tracking-wide py-2.5 px-8 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-md shadow-[#0C3B9B]/25 border border-[#C59B27]/40 hover:border-[#C59B27] active:scale-[0.98]"
             >
-              {loading ? 'Authenticating...' : 'Log in to M&S Console'}
+              {loading ? 'Authenticating...' : 'Log in to Suriya Sri Console'}
             </button>
           </div>
 
@@ -402,7 +402,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           {/* Subtext */}
           <div className="text-center pt-1">
             <span className="text-[11px] text-slate-400 hover:text-slate-600 transition cursor-default">
-              M&amp;S Enterprises Management Console
+              Suriya Sri Holdings Management Console
             </span>
           </div>
 
@@ -446,7 +446,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
       {/* Business Details in bottom bar */}
       <div className="absolute bottom-4 text-center text-[11px] text-slate-300 font-mono z-10 px-4">
-        M&amp;S Enterprises &bull; 115/1A1, Udumulla Road, Himbutana, Angoda &bull; Tel: 0773669913 / 0707077551
+        Suriya Sri Holdings &bull; 431 Madawala Road, Nawayalathenna, Katugastota &bull; Tel: 077 022 2802 / 077 161 6370 / 075 777 8222
       </div>
 
       {/* Server Settings Modal */}

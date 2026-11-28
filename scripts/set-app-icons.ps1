@@ -1,6 +1,6 @@
 Add-Type -AssemblyName System.Drawing
 
-$sourcePath = Join-Path $PSScriptRoot "..\public\ms-logo.png"
+$sourcePath = Join-Path $PSScriptRoot "..\public\pepsi-logo.png"
 if (-not (Test-Path $sourcePath)) {
     Write-Error "Source icon not found at $sourcePath"
     exit 1

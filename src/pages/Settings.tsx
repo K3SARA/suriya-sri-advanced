@@ -33,11 +33,11 @@ export const Settings: React.FC = () => {
   const [lorries, setLorries] = useState<Lorry[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [settings, setSettings] = useState<SystemSettings>({
-    companyName: 'M&S Enterprises',
+    companyName: 'Suriya Sri Holdings',
     tagline: 'Wholesale Distribution & Fleet Console',
-    phone: '0773669913 / 0707077551',
-    email: 'msenterprises@gmail.com',
-    address: '115/1A1, Udumulla Road, Himbutana, Angoda',
+    phone: '077 022 2802 / 077 161 6370 / 075 777 8222',
+    email: 'suriyasriholdings@gmail.com',
+    address: '431 Madawala Road, Nawayalathenna, Katugastota',
     registrationNumber: '',
     invoiceFooterNote: 'Goods once delivered and acknowledged on paper slip cannot be returned without formal warehouse return authorization.',
     defaultCurrency: 'LKR',

@@ -85,7 +85,7 @@ export async function testServerUrl(url: string): Promise<{ success: boolean; me
     const clean = url.trim().replace(/\/+$/, '');
     const res = await axios.get(`${clean}/api/health`, { timeout: 4000 });
     if (res.status === 200) {
-      return { success: true, message: 'Connected to M&S Server (Status 200 OK)' };
+      return { success: true, message: 'Connected to Suriya Sri Holdings Server (Status 200 OK)' };
     }
     return { success: false, message: `Server replied with status ${res.status}` };
   } catch (err: any) {
