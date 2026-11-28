@@ -216,8 +216,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [customerPreOrders, setCustomerPreOrders] = useState<PreOrder[]>([]);
   const [fulfilledPreOrderIds, setFulfilledPreOrderIds] = useState<string[]>([]);
   const [showPreOrderModal, setShowPreOrderModal] = useState<boolean>(false);
-  const [preOrderProductId, setPreOrderProductId] = useState<string>('');
-  const [preOrderQty, setPreOrderQty] = useState<number>(1);
+  const [preOrderRows, setPreOrderRows] = useState<Array<{ productId: string; quantity: number }>>([{ productId: '', quantity: 1 }]);
+  const [preOrderDeliveryDate, setPreOrderDeliveryDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [preOrderStockAvail, setPreOrderStockAvail] = useState<Record<string, number>>({});
   const [preOrderNotes, setPreOrderNotes] = useState<string>('');
   const [submittingPreOrder, setSubmittingPreOrder] = useState<boolean>(false);
 
@@ -1289,9 +1294,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           setCollectPrevBill(false);
         });
 
-      // Fetch pending pre-orders for this customer
-      PreOrderService.getByCustomer(selectedCustomerId, 'PENDING')
-        .then(pos => setCustomerPreOrders(Array.isArray(pos) ? pos : []))
+      // Fetch pending & loaded pre-orders for this customer
+      PreOrderService.getByCustomer(selectedCustomerId, 'ALL')
+        .then(pos => setCustomerPreOrders(Array.isArray(pos) ? pos.filter(p => p.status === 'PENDING' || p.status === 'LOADED') : []))
         .catch(() => setCustomerPreOrders([]));
     } else {
       setCustomerUnpaidBills([]);
@@ -1321,14 +1326,29 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     setTimeout(() => setAutoCheckinToast(null), 3500);
   };
 
+  const handleOpenPreOrderModal = async () => {
+    setShowPreOrderModal(true);
+    try {
+      const avail = await PreOrderService.getStockAvailability();
+      const map: Record<string, number> = {};
+      avail.forEach(a => {
+        map[a.productId] = a.availableForPreOrder;
+      });
+      setPreOrderStockAvail(map);
+    } catch {
+      // Fallback to product currentStock
+    }
+  };
+
   const handleCreatePreOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerId) {
       setErrorMessage('Please select a customer first to take a pre-order.');
       return;
     }
-    if (!preOrderProductId) {
-      setErrorMessage('Please select a product to pre-order.');
+    const validItems = preOrderRows.filter(r => r.productId && r.quantity > 0);
+    if (validItems.length === 0) {
+      setErrorMessage('Please select at least one in-stock product to pre-order.');
       return;
     }
     try {
@@ -1336,20 +1356,20 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       await PreOrderService.create({
         customerId: selectedCustomerId,
         lorryId: selectedLorryId || undefined,
+        deliveryDate: preOrderDeliveryDate || undefined,
         userId: user?.id,
         source: 'REP',
         notes: preOrderNotes.trim() || undefined,
-        items: [{ productId: preOrderProductId, quantity: preOrderQty }]
+        items: validItems
       });
       setShowPreOrderModal(false);
-      setPreOrderProductId('');
-      setPreOrderQty(1);
+      setPreOrderRows([{ productId: '', quantity: 1 }]);
       setPreOrderNotes('');
-      setAutoCheckinToast('✓ Pre-order recorded! Will prompt on next store visit.');
+      setAutoCheckinToast('✓ Pre-order booked! Scheduled for morning lorry load.');
       setTimeout(() => setAutoCheckinToast(null), 4000);
 
-      const pos = await PreOrderService.getByCustomer(selectedCustomerId, 'PENDING');
-      setCustomerPreOrders(Array.isArray(pos) ? pos : []);
+      const pos = await PreOrderService.getByCustomer(selectedCustomerId, 'ALL');
+      setCustomerPreOrders(Array.isArray(pos) ? pos.filter(p => p.status === 'PENDING' || p.status === 'LOADED') : []);
     } catch (err: any) {
       setErrorMessage(err.response?.data?.error || err.message || 'Error recording pre-order');
     } finally {
@@ -3302,9 +3322,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowPreOrderModal(true)}
+                    onClick={handleOpenPreOrderModal}
                     className="py-2 px-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100/80 active:scale-95 text-indigo-800 text-[11px] font-bold flex items-center justify-center gap-1 border border-indigo-200/80 transition cursor-pointer"
-                    title="Take an advance pre-order for an out-of-stock item"
+                    title="Take a stock-checked pre-order for next-day lorry delivery"
                   >
                     <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     <span className="truncate">Pre-Order</span>
@@ -6523,45 +6543,88 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreatePreOrder} className="p-4 space-y-3.5">
+            <form onSubmit={handleCreatePreOrder} className="p-4 space-y-3.5 max-h-[75vh] overflow-y-auto">
               <div>
                 <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                  Product to Book <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={preOrderProductId}
-                  onChange={e => setPreOrderProductId(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Choose In-Stock Product --</option>
-                  {products.filter(p => (p.currentStock || 0) > 0).map(p => {
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (In Stock: {p.currentStock} {p.unit})
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                  Requested Quantity <span className="text-rose-500">*</span>
+                  Delivery Date
                 </label>
                 <input
-                  type="number"
-                  min="1"
-                  max={products.find(p => p.id === preOrderProductId)?.currentStock || 1}
-                  value={preOrderQty}
-                  onChange={e => {
-                    const maxStock = products.find(p => p.id === preOrderProductId)?.currentStock || 1;
-                    const val = Math.max(1, Math.min(maxStock, parseInt(e.target.value, 10) || 1));
-                    setPreOrderQty(val);
-                  }}
-                  required
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center"
+                  type="date"
+                  value={preOrderDeliveryDate}
+                  onChange={e => setPreOrderDeliveryDate(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-600">
+                    In-Stock Products <span className="text-rose-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPreOrderRows(prev => [...prev, { productId: '', quantity: 1 }])}
+                    className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Add Item
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {preOrderRows.map((row, idx) => {
+                    const maxAvail = row.productId
+                      ? (preOrderStockAvail[row.productId] ?? (products.find(p => p.id === row.productId)?.currentStock || 0))
+                      : 1;
+                    return (
+                      <div key={idx} className="flex items-center gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <select
+                          value={row.productId}
+                          onChange={e => {
+                            const pid = e.target.value;
+                            const avail = preOrderStockAvail[pid] ?? (products.find(p => p.id === pid)?.currentStock || 1);
+                            setPreOrderRows(prev =>
+                              prev.map((r, i) => (i === idx ? { ...r, productId: pid, quantity: Math.min(r.quantity || 1, Math.max(1, avail)) } : r))
+                            );
+                          }}
+                          required
+                          className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none"
+                        >
+                          <option value="">-- Choose In-Stock Product --</option>
+                          {products
+                            .filter(p => (preOrderStockAvail[p.id] ?? p.currentStock ?? 0) > 0)
+                            .map(p => {
+                              const avail = preOrderStockAvail[p.id] ?? p.currentStock;
+                              return (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} (Avail: {avail} {p.unit})
+                                </option>
+                              );
+                            })}
+                        </select>
+                        <input
+                          type="number"
+                          min="1"
+                          max={maxAvail || 1}
+                          value={row.quantity}
+                          onChange={e => {
+                            const val = Math.max(1, Math.min(maxAvail || 1, parseInt(e.target.value, 10) || 1));
+                            setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)));
+                          }}
+                          required
+                          className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 text-center focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={preOrderRows.length === 1}
+                          onClick={() => setPreOrderRows(prev => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-slate-400 hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
