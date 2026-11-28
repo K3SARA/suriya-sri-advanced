@@ -567,315 +567,227 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             /* ========================================================
                A4 / FULL SLIP LAYOUT (OFFICE / DESKTOP DISPATCH)
                ======================================================== */
-            <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-slate-200 space-y-5 text-slate-900">
-              {/* Header */}
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-200 pb-4">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                    {activeOrder.isExchangeOrder || (items.length > 0 && returns.length > 0)
-                      ? 'GOODS RETURN & EXCHANGE SLIP'
-                      : (activeOrder.orderNumber?.startsWith('RET-') || (items.length === 0 && returns.length > 0)
-                        ? 'GOODS RETURN CREDIT NOTE'
-                        : 'DISTRIBUTION SALES BILL')}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500 mt-1">
-                    <span>System Ref: {activeOrder.orderNumber}</span>
-                    {activeOrder.paperBillNumber && (
-                      <span className="text-blue-600 font-bold">Paper Bill #: {activeOrder.paperBillNumber}</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Date: {new Date(activeOrder.createdAt).toLocaleDateString()} {new Date(activeOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </p>
+            <div className="bg-white p-5 sm:p-7 rounded-2xl shadow-sm border border-slate-200 space-y-4 text-slate-900 print:border-none print:shadow-none print:p-2">
+              {/* Top Header Card */}
+              <div className="border border-slate-300 rounded-sm p-4 flex items-center justify-between gap-4">
+                <div className="flex flex-col items-center shrink-0 pl-2">
+                  <img
+                    src="/pepsi-logo.png"
+                    alt="Pepsi"
+                    className="w-16 h-16 object-contain"
+                  />
+                  <span className="text-xs font-medium text-slate-800 tracking-wide mt-0.5">pepsi</span>
                 </div>
 
-                <div className="text-left sm:text-right space-y-2">
-                  <div className="flex items-center gap-3 sm:justify-end">
-                    <img
-                      src="/pepsi-logo.png"
-                      alt="Suriya Sri Holdings"
-                      className="w-12 h-12 object-contain rounded-xl border border-slate-100 shadow-2xs shrink-0"
-                    />
-                    <div>
-                      <h3 className="font-bold text-sm text-slate-900">
-                        {companySettings?.companyName || 'Suriya Sri Holdings'}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        {companySettings?.address || '431 Madawala Road, Nawayalathenna, Katugastota'}
-                      </p>
-                      <p className="text-xs text-slate-500 font-mono">
-                        Tel: {companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        Email: {companySettings?.email || 'suriyasriholdings@gmail.com'}
-                      </p>
-                      {companySettings?.registrationNumber && (
-                        <p className="text-xs text-slate-500 font-mono">
-                          Reg No: {companySettings.registrationNumber}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {lorry ? (
-                    <div className="text-xs text-slate-600 space-y-0.5">
-                      <p className="font-semibold text-slate-900">
-                        Lorry: {lorry.vehicleNumber} ({lorry.driverName})
-                      </p>
-                      <p className="text-blue-600 font-medium">Route: {activeOrder.route?.name || lorry.route?.name || 'Local Route'}</p>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-500">Warehouse Central Counter</p>
-                  )}
+                <div className="flex-1 text-center space-y-0.5">
+                  <h2 className="text-base sm:text-lg font-black tracking-wide uppercase text-black">
+                    SURIYA SRI HOLDINGS PVT LTD
+                  </h2>
+                  <p className="text-[11px] font-bold text-slate-900 uppercase">
+                    {companySettings?.address || '431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA'}
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-900">
+                    Tel: {companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-900">
+                    Email: {companySettings?.email || 'suriyasriholdings@gmail.com'}
+                  </p>
                 </div>
               </div>
 
-              {/* Client & Destination Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/70 p-4 rounded-xl border border-slate-100 text-sm">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Retail Outlet
-                  </span>
-                  <p className="font-bold text-slate-900">{customer?.name || 'Walk-in Customer'}</p>
-                  {customer?.companyName && (
-                    <p className="text-xs text-slate-600">{customer.companyName}</p>
-                  )}
-                  <p className="text-xs text-slate-600 mt-0.5">{customer?.deliveryAddress || customer?.city}</p>
-                  <p className="text-xs text-slate-600 font-mono">{customer?.phone}</p>
-                </div>
+              {/* Customer & Invoice Info Box */}
+              <div className="border border-slate-800 rounded-xl p-3 flex items-stretch gap-3 text-xs">
+                <div className="w-10 border border-slate-700 shrink-0 hidden sm:block" />
 
-                <div className="text-left sm:text-right">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Account & Payment
-                  </span>
-                  <p className="text-xs text-slate-600">
-                    Client Code: <span className="font-mono font-semibold text-slate-900">{customer?.code || 'N/A'}</span>
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Payment Mode: <span className="font-semibold text-slate-900">{activeOrder.paymentMethod || 'CASH'}</span>
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Status: <span className="font-semibold text-slate-900">{activeOrder.paymentStatus}</span>
-                  </p>
-                  {(activeOrder.paymentMethod === 'CHEQUE' || activeOrder.chequeNumber) && (
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 text-xs text-slate-600 space-y-0.5">
-                      {activeOrder.chequeNumber && (
-                        <p>
-                          Cheque No: <span className="font-mono font-semibold text-slate-900">{activeOrder.chequeNumber}</span>
-                        </p>
-                      )}
-                      {activeOrder.bankName && (
-                        <p>
-                          Bank: <span className="font-semibold text-slate-900">{activeOrder.bankName}</span>
-                        </p>
-                      )}
-                      {activeOrder.chequeDate && (
-                        <p>
-                          Cheque Date: <span className="font-mono font-semibold text-slate-900">{new Date(activeOrder.chequeDate).toLocaleDateString()}</span>
-                        </p>
-                      )}
+                <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5">
+                  {/* Left Column */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Name :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {customer?.name || 'Walk-in Customer'}
+                      </span>
                     </div>
-                  )}
-                  {activeOrder.notes && (
-                    <div className="mt-1.5 text-xs text-slate-600 bg-white p-2 rounded-lg text-left border border-slate-200">
-                      <strong>Notes:</strong> {activeOrder.notes}
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Address :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {customer?.deliveryAddress || customer?.city || ''}
+                      </span>
                     </div>
-                  )}
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Rep :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {lorry?.driverName || 'Office'}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Lorry :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {lorry?.vehicleNumber || 'Warehouse'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right Column */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Date :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {new Date(activeOrder.createdAt).toLocaleDateString('en-GB')}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Tel :</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 font-medium text-slate-900 pb-0.5">
+                        {customer?.phone || ''}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-slate-700 shrink-0">Invoice No :</span>
+                      <span className="flex-1 border-b border-slate-600 font-extrabold text-slate-900 pb-0.5">
+                        {activeOrder.paperBillNumber || activeOrder.orderNumber}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               {/* Items Table */}
-              {(items.length > 0 || returns.length === 0) && (
-                <div className="border border-slate-200 rounded-xl overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-slate-100 text-slate-500 text-[10px] font-semibold uppercase tracking-wider">
+              <div className="border border-slate-800 overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 bg-white text-slate-900 text-[11px] font-extrabold uppercase tracking-wide">
+                      <th className="py-2 px-3 border-r border-slate-800">ITEM CODE</th>
+                      <th className="py-2 px-3 text-center border-r border-slate-800">QTY</th>
+                      <th className="py-2 px-3 text-center border-r border-slate-800">BILLING PRICE</th>
+                      <th className="py-2 px-3 text-center border-r border-slate-800">ITEM DISCOUNT</th>
+                      <th className="py-2 px-3 text-right">TOTAL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-300">
+                    {loadingDetails && (
                       <tr>
-                        <th className="p-2.5 pl-3">Item &amp; SKU</th>
-                        <th className="p-2.5 text-center">Unit</th>
-                        <th className="p-2.5 text-center">Qty</th>
-                        <th className="p-2.5 text-right">Unit Price</th>
-                        <th className="p-2.5 pr-3 text-right">Line Total</th>
+                        <td colSpan={5} className="p-4 text-center text-slate-500">
+                          <Loader2 className="w-4 h-4 animate-spin inline-block mr-1.5 text-[#0C3B9B]" />
+                          Loading bill line items...
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {loadingDetails && (
-                        <tr>
-                          <td colSpan={5} className="p-4 text-center text-slate-500">
-                            <Loader2 className="w-4 h-4 animate-spin inline-block mr-1.5 text-[#0C3B9B]" />
-                            Loading bill line items...
-                          </td>
-                        </tr>
-                      )}
-                      {items.length === 0 && !loadingDetails && (
-                        <tr>
-                          <td colSpan={5} className="p-4 text-center text-slate-400 italic">
-                            No item line records found for this bill.
-                          </td>
-                        </tr>
-                      )}
-                      {items.map((item) => (
-                        <tr key={item.id}>
-                          <td className="p-2.5 pl-3">
-                            <p className="font-medium text-slate-900">{item.product?.name || 'Product'}</p>
-                            <span className="text-[10px] font-mono text-slate-400">{item.product?.sku || ''}</span>
-                          </td>
-                          <td className="p-2.5 text-center text-slate-500">{item.product?.unit || 'Unit'}</td>
-                          <td className="p-2.5 text-center font-bold text-slate-900">
-                            {item.quantity}
-                            {item.freeQuantity > 0 && (
-                              <span className="block text-[10px] font-semibold text-emerald-600">
-                                +{item.freeQuantity} Free
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-2.5 text-right font-mono text-slate-600">
-                            {formatMoney(item.unitPrice)}
-                            {item.discountAmount !== undefined && item.discountAmount > 0 && (
-                              <span className="block text-[10px] text-amber-600">
-                                -{formatMoney(item.discountAmount)} {item.discountPercent ? `(${item.discountPercent}%)` : ''}
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-2.5 pr-3 text-right font-bold text-slate-900 font-mono">
-                            {formatMoney(item.lineTotal)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Returned & Damaged Items Table (A4) */}
-              {returns && returns.length > 0 && (
-                <div className="border border-amber-200/80 rounded-xl overflow-x-auto bg-amber-50/20">
-                  <div className="px-3 py-2 bg-amber-50/80 border-b border-amber-200/80 text-[10px] font-bold text-amber-900 uppercase tracking-wider flex items-center justify-between">
-                    <span>Customer Returned & Damaged Items (Credit Deductions)</span>
-                    <span className="font-mono text-rose-600 font-bold">
-                      Total Return Deductions: -{formatMoney(activeOrder.returnAmount || returns.reduce((a, b) => a + b.total, 0))}
-                    </span>
-                  </div>
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-amber-100/40 text-slate-500 text-[10px] font-semibold uppercase tracking-wider">
+                    )}
+                    {items.length === 0 && !loadingDetails && (
                       <tr>
-                        <th className="p-2 pl-3">Condition</th>
-                        <th className="p-2">Product Name</th>
-                        <th className="p-2 text-center">Returned Qty</th>
-                        <th className="p-2 text-right">Credit Rate</th>
-                        <th className="p-2 pr-3 text-right">Line Credit</th>
+                        <td colSpan={5} className="p-4 text-center text-slate-400 italic">
+                          No item line records found for this bill.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-amber-100/60">
-                      {returns.map((ret) => (
-                        <tr key={ret.id}>
-                          <td className="p-2 pl-3">
-                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold ${
-                              ret.returnType === 'DAMAGE'
-                                ? 'bg-rose-100 text-rose-800 border border-rose-200/80'
-                                : 'bg-emerald-100 text-emerald-800 border border-emerald-200/80'
-                            }`}>
-                              {ret.returnType === 'DAMAGE' ? '💥 Damaged / Expired' : '✨ Good Resellable'}
+                    )}
+                    {items.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2 px-3 border-r border-slate-800 font-medium text-slate-900">
+                          {item.product?.sku || item.product?.name || 'ITEM'}
+                        </td>
+                        <td className="py-2 px-3 text-center border-r border-slate-800 font-bold text-rose-900">
+                          {item.quantity} {item.product?.unit || 'Singles'}
+                          {item.freeQuantity > 0 && (
+                            <span className="block text-[10px] font-semibold text-emerald-700">
+                              +{item.freeQuantity} Free
                             </span>
-                          </td>
-                          <td className="p-2">
-                            <p className="font-medium text-slate-900">{ret.product?.name || 'Product'}</p>
-                            {ret.reason && (
-                              <span className="text-[10px] text-slate-500 italic block">Reason: {ret.reason}</span>
-                            )}
-                          </td>
-                          <td className="p-2 text-center font-bold text-slate-900">{ret.quantity}</td>
-                          <td className="p-2 text-right font-mono text-slate-600">{formatMoney(ret.unitPrice)}</td>
-                          <td className="p-2 pr-3 text-right font-bold text-rose-600 font-mono">
-                            -{formatMoney(ret.total)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-center border-r border-slate-800 font-mono text-slate-900">
+                          {Number(item.unitPrice || 0).toFixed(2)}
+                        </td>
+                        <td className="py-2 px-3 text-center border-r border-slate-800 font-mono text-slate-900">
+                          {Number(item.discountAmount || 0).toFixed(2)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">
+                          {Number(item.lineTotal || 0).toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-              {/* Totals Breakdown */}
-              <div className="flex justify-end pt-1">
-                <div className="w-full sm:w-64 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Subtotal:</span>
-                    <span className="font-medium text-slate-900 font-mono">{formatMoney(activeOrder.subtotal || 0)}</span>
+              {/* Empty Summary & Receipt Summary Side-by-Side */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                {/* Left Card: Empty Summary */}
+                <div className="border border-slate-300 rounded-xl p-4 space-y-2.5 text-xs">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
+                    EMPTY SUMMARY
                   </div>
-                  {items.some((i) => (i.freeQuantity || 0) > 0) && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
-                      <span>Promotional Units:</span>
-                      <span className="font-mono">
-                        {items.reduce((acc, i) => acc + (i.freeQuantity || 0), 0)} Free
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex justify-between items-center font-semibold text-slate-800">
+                    <span>Empty Issue</span>
+                    <span className="font-mono">{activeOrder.deliveredBottles ? activeOrder.deliveredBottles : '-'}</span>
+                  </div>
+                  <div className="flex justify-between items-center font-semibold text-slate-800">
+                    <span>Empty Received</span>
+                    <span className="font-mono">{activeOrder.returnedGoodBottles ? activeOrder.returnedGoodBottles : '-'}</span>
+                  </div>
+                </div>
+
+                {/* Right Card: Receipt Summary */}
+                <div className="border border-slate-300 rounded-xl p-4 space-y-2.5 text-xs">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
+                    RECEIPT SUMMARY
+                  </div>
+                  <div className="flex justify-between items-center font-semibold text-slate-800">
+                    <span>Line Subtotal</span>
+                    <span className="font-mono font-bold">{formatMoney(activeOrder.subtotal || 0)}</span>
+                  </div>
                   {(activeOrder.discountAmount || 0) > 0 && (
-                    <div className="flex justify-between text-emerald-600 font-medium">
-                      <span>Discount:</span>
+                    <div className="flex justify-between items-center text-emerald-700 font-semibold">
+                      <span>Discount</span>
                       <span className="font-mono">-{formatMoney(activeOrder.discountAmount)}</span>
                     </div>
                   )}
-                  {activeOrder.returnAmount !== undefined && activeOrder.returnAmount > 0 && (
-                    <div className="flex justify-between text-rose-600 font-medium">
-                      <span>Returns / Damages:</span>
+                  {(activeOrder.returnAmount || 0) > 0 && (
+                    <div className="flex justify-between items-center text-rose-700 font-semibold">
+                      <span>Returns</span>
                       <span className="font-mono">-{formatMoney(activeOrder.returnAmount)}</span>
                     </div>
                   )}
-                  {activeOrder.appliedCreditAmount !== undefined && activeOrder.appliedCreditAmount > 0 && (
-                    <div className="flex justify-between text-amber-700 font-medium">
-                      <span>Prior Return Credit Applied:</span>
-                      <span className="font-mono">-{formatMoney(activeOrder.appliedCreditAmount)}</span>
-                    </div>
-                  )}
-                  {activeOrder.bottleChargeAmount !== undefined && activeOrder.bottleChargeAmount > 0 && (
-                    <div className="flex justify-between text-amber-900 font-semibold">
-                      <span>Bottle Damage Fee:</span>
-                      <span className="font-mono">+{formatMoney(activeOrder.bottleChargeAmount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-200 pt-1.5">
-                    <span>Net Total:</span>
-                    <span className="font-mono text-blue-600">{formatMoney(activeOrder.netTotal || 0)}</span>
+                  <div className="flex justify-between items-center border-t border-slate-200 pt-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-900">TOTAL VALUE</span>
+                    <span className="text-base sm:text-lg font-black text-slate-900 font-mono">
+                      {formatMoney(activeOrder.netTotal || 0)}
+                    </span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Cash Paid:</span>
-                    <span className="font-mono font-bold text-emerald-600">{formatMoney(activeOrder.cashReceived || 0)}</span>
+                  <div className="border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/50">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block">
+                      PAYMENT
+                    </span>
+                    <span className="text-xs font-extrabold uppercase text-slate-900">
+                      {activeOrder.paymentMethod || 'CASH'}
+                    </span>
                   </div>
-                  {(activeOrder.netTotal || 0) - (activeOrder.cashReceived || 0) > 0 && (
-                    <div className="flex justify-between text-rose-600 font-bold">
-                      <span>Credit Balance:</span>
-                      <span className="font-mono">{formatMoney((activeOrder.netTotal || 0) - (activeOrder.cashReceived || 0))}</span>
-                    </div>
-                  )}
                 </div>
               </div>
 
-              {/* Policy / Terms Notice */}
-              {companySettings?.invoiceFooterNote && (
-                <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 text-[10px] text-slate-500 text-center italic">
-                  {companySettings.invoiceFooterNote}
-                </div>
-              )}
+              {/* Terms Bullet Points */}
+              <ul className="list-disc pl-5 text-xs text-slate-800 space-y-1 pt-1">
+                <li>Return or exchange only with this receipt</li>
+                <li>Credit Payment for all goods shall be made No later than 14 days</li>
+              </ul>
 
               {/* Signatures */}
-              <div className="pt-4 grid grid-cols-2 gap-6 border-t border-slate-200 text-xs text-slate-400">
+              <div className="pt-8 grid grid-cols-2 gap-8 text-xs text-slate-800 text-center">
                 <div>
-                  <p className="font-semibold text-slate-600 mb-4">Delivered By:</p>
-                  <div className="border-b border-dashed border-slate-300 w-40"></div>
-                  <p className="mt-1 text-[10px]">{lorry ? `${lorry.driverName} (${lorry.vehicleNumber})` : 'Warehouse Dispatch'}</p>
+                  <div className="border-b border-dotted border-slate-600 w-44 mx-auto mb-1.5" />
+                  <p className="font-medium">Customer Signature</p>
+                  <p className="font-medium">Rubber Stamp</p>
                 </div>
-                <div className="text-right">
-                  <p className="font-semibold text-slate-600 mb-4">Received By:</p>
-                  <div className="border-b border-dashed border-slate-300 w-40 ml-auto"></div>
-                  <p className="mt-1 text-[10px]">Authorized Shop Stamp & Sign</p>
+                <div>
+                  <div className="border-b border-dotted border-slate-600 w-44 mx-auto mb-1.5" />
+                  <p className="font-medium">P.S.R Signature</p>
                 </div>
               </div>
 
-              {/* Powered By Footer */}
-              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 font-mono">
-                <span className="font-semibold">Powered By J&amp;co. Software Solution</span>
-                <span>+94 77 065 4279</span>
+              {/* Company Footer */}
+              <div className="pt-4 text-center text-xs text-slate-800 space-y-0.5">
+                <p className="font-semibold">SURIYA SRI HOLDINGS Pvt Ltd</p>
+                <p>{companySettings?.address || '431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA'}</p>
+                <p>{companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}</p>
+                <p>{companySettings?.email || 'suriyasriholdings@gmail.com'}</p>
               </div>
             </div>
           )}
