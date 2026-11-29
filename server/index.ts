@@ -6467,11 +6467,21 @@ app.post('/api/customers/bulk-import', async (req: Request, res: Response) => {
     const toUpdate: Array<{ id: string; data: any }> = [];
     const seenInBatch = new Set<string>();
     let skipped = 0;
+    let autoCodeSeq = existingCustomers.length + 1;
 
     for (const r of rows) {
-      const code = String(r.code || '').trim().toUpperCase();
       const name = String(r.name || '').trim();
-      if (!code || !name || seenInBatch.has(code)) {
+      if (!name) {
+        skipped++;
+        continue;
+      }
+      let code = String(r.code || '').trim().toUpperCase();
+      if (!code) {
+        do {
+          code = `CUST-${String(autoCodeSeq++).padStart(4, '0')}`;
+        } while (existingCodeMap.has(code) || seenInBatch.has(code));
+      }
+      if (seenInBatch.has(code)) {
         skipped++;
         continue;
       }

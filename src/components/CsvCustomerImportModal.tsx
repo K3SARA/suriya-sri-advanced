@@ -102,6 +102,7 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
       });
 
       const rows: ParsedCustomerRow[] = [];
+      let autoSeq = 1;
       for (let i = 1; i < lines.length; i++) {
         const vals = parseCsvLine(lines[i]);
         const obj: any = {};
@@ -110,10 +111,10 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
           if (k) obj[k] = v;
         });
 
-        const code = String(obj.code || '').trim().toUpperCase();
         const name = String(obj.name || '').trim();
-        if (!code || !name) continue;
+        if (!name) continue;
 
+        const code = String(obj.code || '').trim().toUpperCase() || `CUST-${String(autoSeq++).padStart(4, '0')}`;
         const city = String(obj.city || 'Akurana').trim() || 'Akurana';
         rows.push({
           code,
@@ -127,6 +128,9 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
         });
       }
 
+      if (rows.length === 0) {
+        setResult({ success: false, message: 'No valid customer rows found. Ensure your CSV has a "Name" column.' });
+      }
       setParsedRows(rows);
     };
     reader.readAsText(file);
@@ -331,3 +335,4 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
     </div>
   );
 };
+
