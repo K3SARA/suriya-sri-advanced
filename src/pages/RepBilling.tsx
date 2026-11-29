@@ -216,7 +216,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [customerPreOrders, setCustomerPreOrders] = useState<PreOrder[]>([]);
   const [fulfilledPreOrderIds, setFulfilledPreOrderIds] = useState<string[]>([]);
   const [showPreOrderModal, setShowPreOrderModal] = useState<boolean>(false);
-  const [preOrderRows, setPreOrderRows] = useState<Array<{ productId: string; quantity: number }>>([{ productId: '', quantity: 1 }]);
+  const [preOrderRows, setPreOrderRows] = useState<Array<{ productId: string; quantity: number | '' }>>([{ productId: '', quantity: 1 }]);
   const [preOrderDeliveryDate, setPreOrderDeliveryDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -1346,7 +1346,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       setErrorMessage('Please select a customer first to take a pre-order.');
       return;
     }
-    const validItems = preOrderRows.filter(r => r.productId && r.quantity > 0);
+    const validItems = preOrderRows
+      .filter(r => r.productId && Number(r.quantity) > 0)
+      .map(r => ({ productId: r.productId, quantity: Number(r.quantity) }));
     if (validItems.length === 0) {
       setErrorMessage('Please select at least one in-stock product to pre-order.');
       return;
@@ -6604,11 +6606,23 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <input
                           type="number"
                           min="1"
-                          max={maxAvail || 1}
+                          max={maxAvail || undefined}
                           value={row.quantity}
                           onChange={e => {
-                            const val = Math.max(1, Math.min(maxAvail || 1, parseInt(e.target.value, 10) || 1));
+                            const raw = e.target.value;
+                            if (raw === '') {
+                              setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: '' } : r)));
+                              return;
+                            }
+                            const parsed = parseInt(raw, 10);
+                            if (isNaN(parsed)) return;
+                            const val = row.productId ? Math.max(0, Math.min(maxAvail || 1, parsed)) : Math.max(0, parsed);
                             setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)));
+                          }}
+                          onBlur={() => {
+                            if (!row.quantity || Number(row.quantity) < 1) {
+                              setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: 1 } : r)));
+                            }
                           }}
                           required
                           className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 text-center focus:outline-none"

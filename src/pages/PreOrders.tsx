@@ -78,7 +78,7 @@ export const PreOrders: React.FC = () => {
   const [formCustomerId, setFormCustomerId] = useState<string>('');
   const [formDeliveryDate, setFormDeliveryDate] = useState<string>(getTomorrowInputDate());
   const [formNotes, setFormNotes] = useState<string>('');
-  const [formRows, setFormRows] = useState<Array<{ productId: string; quantity: number; unitPrice: number }>>([
+  const [formRows, setFormRows] = useState<Array<{ productId: string; quantity: number | ''; unitPrice: number }>>([
     { productId: '', quantity: 1, unitPrice: 0 }
   ]);
   const [submittingForm, setSubmittingForm] = useState<boolean>(false);
@@ -256,13 +256,16 @@ export const PreOrders: React.FC = () => {
             ...row,
             productId: value,
             unitPrice: prod ? prod.unitPrice : 0,
-            quantity: Math.min(row.quantity || 1, Math.max(1, maxAvail))
+            quantity: Math.min(Number(row.quantity) || 1, Math.max(1, maxAvail))
           };
         }
         if (field === 'quantity') {
+          if (value === '') return { ...row, quantity: '' };
+          const parsed = parseInt(String(value), 10);
+          if (isNaN(parsed)) return { ...row, quantity: '' };
           const prod = products.find(p => p.id === row.productId);
           const maxAvail = availMap.get(row.productId)?.availableForPreOrder ?? (prod?.currentStock || 9999);
-          const clamped = Math.max(1, Math.min(maxAvail, Number(value) || 1));
+          const clamped = row.productId ? Math.max(0, Math.min(maxAvail, parsed)) : Math.max(0, parsed);
           return { ...row, quantity: clamped };
         }
         return { ...row, [field]: value };
@@ -273,7 +276,9 @@ export const PreOrders: React.FC = () => {
   const handleCreatePreOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formCustomerId) return showToast('error', 'Please select a customer.');
-    const validRows = formRows.filter(r => r.productId && r.quantity > 0);
+    const validRows = formRows
+      .filter(r => r.productId && Number(r.quantity) > 0)
+      .map(r => ({ ...r, quantity: Number(r.quantity) }));
     if (validRows.length === 0) return showToast('error', 'Please add at least one in-stock product.');
 
     try {
@@ -1247,9 +1252,14 @@ export const PreOrders: React.FC = () => {
                           <input
                             type="number"
                             min={1}
-                            max={maxAvail || 1}
+                            max={maxAvail || undefined}
                             value={row.quantity}
                             onChange={e => handleFormRowChange(index, 'quantity', e.target.value)}
+                            onBlur={() => {
+                              if (!row.quantity || Number(row.quantity) < 1) {
+                                handleFormRowChange(index, 'quantity', 1);
+                              }
+                            }}
                             className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold text-center text-slate-900 focus:outline-none"
                           />
                         </div>
