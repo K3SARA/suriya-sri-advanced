@@ -6421,6 +6421,128 @@ app.post('/api/customers', async (req: Request, res: Response) => {
   }
 });
 
+// Bulk import customers from CSV (supports large sheets like 8,000+ rows cleanly)
+app.post('/api/customers/bulk-import', async (req: Request, res: Response) => {
+  try {
+    const { customers: rows, duplicateMode = 'SKIP' } = req.body;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ error: 'No customer rows provided for import.' });
+    }
+
+    const [existingCustomers, existingRoutes] = await Promise.all([
+      prisma.customer.findMany({ select: { id: true, code: true } }),
+      prisma.route.findMany({ select: { id: true, name: true } })
+    ]);
+
+    const existingCodeMap = new Map<string, string>();
+    existingCustomers.forEach(c => {
+      if (c.code) existingCodeMap.set(c.code.trim().toUpperCase(), c.id);
+    });
+
+    const routeMap = new Map<string, string>();
+    existingRoutes.forEach(r => {
+      if (r.name) routeMap.set(r.name.trim().toLowerCase(), r.id);
+    });
+
+    // Auto-create any missing routes referenced in the batch
+    const newRouteNames = new Set<string>();
+    for (const r of rows) {
+      const rName = String(r.route || r.routeName || '').trim();
+      if (rName && !routeMap.has(rName.toLowerCase())) {
+        newRouteNames.add(rName);
+      }
+    }
+    let routeSeq = existingRoutes.length + 1;
+    for (const rName of newRouteNames) {
+      try {
+        const routeCode = `RT-${String(routeSeq++).padStart(3, '0')}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+        const createdRoute = await prisma.route.create({ data: { name: rName, code: routeCode } });
+        routeMap.set(rName.toLowerCase(), createdRoute.id);
+      } catch {
+        // Ignore if concurrently created
+      }
+    }
+
+    const toCreate: any[] = [];
+    const toUpdate: Array<{ id: string; data: any }> = [];
+    const seenInBatch = new Set<string>();
+    let skipped = 0;
+
+    for (const r of rows) {
+      const code = String(r.code || '').trim().toUpperCase();
+      const name = String(r.name || '').trim();
+      if (!code || !name || seenInBatch.has(code)) {
+        skipped++;
+        continue;
+      }
+      seenInBatch.add(code);
+
+      const city = String(r.city || 'Local').trim() || 'Local';
+      const phone = String(r.phone || '-').trim() || '-';
+      const deliveryAddress = String(r.deliveryAddress || r.address || city).trim() || city;
+      const companyName = r.companyName ? String(r.companyName).trim() || null : null;
+      const creditLimit = parseFloat(String(r.creditLimit ?? 50000)) || 50000;
+      const rName = String(r.route || r.routeName || '').trim();
+      const routeId = rName ? (routeMap.get(rName.toLowerCase()) || null) : null;
+
+      const existingId = existingCodeMap.get(code);
+      if (existingId) {
+        if (duplicateMode === 'UPDATE') {
+          toUpdate.push({
+            id: existingId,
+            data: { name, companyName, phone, deliveryAddress, city, routeId, creditLimit }
+          });
+        } else {
+          skipped++;
+        }
+      } else {
+        toCreate.push({
+          code,
+          name,
+          companyName,
+          phone,
+          deliveryAddress,
+          city,
+          routeId,
+          creditLimit
+        });
+      }
+    }
+
+    // Batch insert in chunks of 500
+    let createdCount = 0;
+    const CHUNK_SIZE = 500;
+    for (let i = 0; i < toCreate.length; i += CHUNK_SIZE) {
+      const chunk = toCreate.slice(i, i + CHUNK_SIZE);
+      const result = await prisma.customer.createMany({ data: chunk });
+      createdCount += result.count;
+    }
+
+    // Batch updates if requested
+    let updatedCount = 0;
+    if (toUpdate.length > 0) {
+      for (let i = 0; i < toUpdate.length; i += 100) {
+        const chunk = toUpdate.slice(i, i + 100);
+        await prisma.$transaction(
+          chunk.map(u => prisma.customer.update({ where: { id: u.id }, data: u.data }))
+        );
+        updatedCount += chunk.length;
+      }
+    }
+
+    res.json({
+      success: true,
+      createdCount,
+      updatedCount,
+      skippedCount: skipped,
+      message: `Imported ${createdCount} new customers${updatedCount > 0 ? `, updated ${updatedCount}` : ''}${skipped > 0 ? `, skipped ${skipped}` : ''}.`
+    });
+  } catch (error: any) {
+    console.error('Bulk customer import error:', error);
+    res.status(400).json({ error: error.message || 'Failed to process bulk customer import.' });
+  }
+});
+
 // Update customer
 app.put('/api/customers/:id', async (req: Request, res: Response) => {
   try {

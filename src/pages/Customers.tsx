@@ -13,13 +13,15 @@ import {
   Receipt,
   Printer,
   Trash2,
-  CheckCircle2
+  CheckCircle2,
+  FileSpreadsheet
 } from 'lucide-react';
 import { CustomerService, RouteService, BottleService } from '../services/api';
 import { Customer, Order, Route, CustomerPayment, CustomerBottleTransaction } from '../types';
 import { CustomerModal } from '../components/CustomerModal';
 import { CustomerPaymentModal } from '../components/CustomerPaymentModal';
 import { CustomerReceiptModal } from '../components/CustomerReceiptModal';
+import { CsvCustomerImportModal } from '../components/CsvCustomerImportModal';
 import { CreditRiskBadge, CustomerAgingCard } from '../components/CreditRiskBadge';
 import { useCurrency } from '../context/CurrencyContext';
 
@@ -33,6 +35,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
 
   // Modals & History drawer
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
 
   // Credit Payment Modal
@@ -168,6 +171,14 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               {customersWithDebt.length} accounts
             </span>
           </div>
+
+          <button
+            onClick={() => setIsCsvModalOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-semibold rounded-2xl shadow-2xs transition text-xs shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+            Bulk Import CSV
+          </button>
 
           <button
             onClick={openAddModal}
@@ -695,6 +706,13 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
         payment={activeReceiptPayment}
         customer={paymentCustomer || historyCustomer}
         onClose={() => setIsReceiptModalOpen(false)}
+      />
+
+      {/* Bulk Customer CSV Import Modal */}
+      <CsvCustomerImportModal
+        isOpen={isCsvModalOpen}
+        onClose={() => setIsCsvModalOpen(false)}
+        onImportSuccess={loadData}
       />
     </div>
   );

@@ -227,6 +227,20 @@ export const CustomerService = {
     api.get<Customer>(`/customers/${id}`).then(r => r.data),
   create: (data: Partial<Customer>) =>
     api.post<Customer>('/customers', data).then(r => r.data),
+  bulkImport: (customers: Array<{
+    code: string;
+    name: string;
+    companyName?: string;
+    phone?: string;
+    deliveryAddress?: string;
+    city?: string;
+    route?: string;
+    creditLimit?: number;
+  }>, duplicateMode: 'SKIP' | 'UPDATE' = 'SKIP') =>
+    api.post<{ success: boolean; createdCount: number; updatedCount: number; skippedCount: number; message: string }>(
+      '/customers/bulk-import',
+      { customers, duplicateMode }
+    ).then(r => r.data),
   update: (id: string, data: Partial<Customer>) =>
     api.put<Customer>(`/customers/${id}`, data).then(r => r.data),
   verifyCreditOverride: (id: string, passcode: string) =>
