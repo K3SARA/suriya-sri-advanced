@@ -2833,8 +2833,8 @@ app.post('/api/products', async (req: Request, res: Response) => {
 
     const validTiers = Array.isArray(priceTiers)
       ? priceTiers
-        .map((t: any) => ({ minQty: parseInt(t.minQty, 10), unitPrice: parseFloat(t.unitPrice) }))
-        .filter((t: any) => t.minQty > 1 && t.unitPrice > 0)
+          .map((t: any) => ({ minQty: parseInt(t.minQty, 10), unitPrice: parseFloat(t.unitPrice) }))
+          .filter((t: any) => t.minQty > 1 && t.unitPrice > 0)
       : [];
 
     const product = await (prisma.product as any).create({
@@ -3628,9 +3628,9 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) *
-    Math.cos((lat2 * Math.PI) / 180) *
-    Math.sin(dLon / 2) *
-    Math.sin(dLon / 2);
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
@@ -8064,7 +8064,7 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
     const formatted = preOrders.map(po => {
       const totalItemsCount = po.items.reduce((sum, item) => sum + item.quantity, 0);
       const totalEstimatedValue = po.items.reduce((sum, item) => sum + item.lineTotal, 0);
-
+      
       // Stock availability in central warehouse
       const hasAvailableStock = po.items.length > 0 && po.items.every(item => item.product.currentStock >= item.quantity);
 
@@ -8439,11 +8439,11 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
   }
 });
 
-// POST Step 3: Evening Confirmation — confirm delivered quantities & return any client-rejected items back to warehouse stock
+// POST Step 3: Evening Confirmation — confirm delivered quantities, generate Sales Order, & return any client-rejected items back to warehouse stock
 app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { items, confirmedBy, notes } = req.body;
+    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived } = req.body;
 
     const result = await prisma.$transaction(async (tx) => {
       const po = await tx.preOrder.findUnique({
@@ -8475,6 +8475,16 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
 
       let totalDelivered = 0;
       let totalRejected = 0;
+      let netTotal = 0;
+      const deliveredOrderItems: Array<{
+        productId: string;
+        quantity: number;
+        freeQuantity: number;
+        unitPrice: number;
+        discountPercent: number;
+        discountAmount: number;
+        lineTotal: number;
+      }> = [];
 
       for (const poItem of po.items) {
         const rawDelivered = inputMap.has(poItem.productId)
@@ -8482,18 +8492,57 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
           : poItem.quantity;
         const deliveredQty = Math.max(0, Math.min(poItem.quantity, rawDelivered));
         const rejectedQty = poItem.quantity - deliveredQty;
+        const lineTotal = deliveredQty * poItem.unitPrice;
 
         totalDelivered += deliveredQty;
         totalRejected += rejectedQty;
+        netTotal += lineTotal;
 
         await tx.preOrderItem.update({
           where: { id: poItem.id },
           data: {
             deliveredQty,
             rejectedQty,
-            lineTotal: deliveredQty * poItem.unitPrice
+            lineTotal
           }
         });
+
+        if (deliveredQty > 0) {
+          deliveredOrderItems.push({
+            productId: poItem.productId,
+            quantity: deliveredQty,
+            freeQuantity: 0,
+            unitPrice: poItem.unitPrice,
+            discountPercent: 0,
+            discountAmount: 0,
+            lineTotal
+          });
+
+          // Deduct delivered qty from LorryStock and record soldQty on LorryLoadingItem
+          if (po.lorryId) {
+            const lorryStock = await tx.lorryStock.findUnique({
+              where: { lorryId_productId: { lorryId: po.lorryId, productId: poItem.productId } }
+            });
+            if (lorryStock && lorryStock.quantity > 0) {
+              const dec = Math.min(lorryStock.quantity, deliveredQty);
+              await tx.lorryStock.update({
+                where: { id: lorryStock.id },
+                data: { quantity: { decrement: dec } }
+              });
+            }
+          }
+          if (po.loadingId) {
+            const loadingItem = await tx.lorryLoadingItem.findFirst({
+              where: { loadingId: po.loadingId, productId: poItem.productId }
+            });
+            if (loadingItem) {
+              await tx.lorryLoadingItem.update({
+                where: { id: loadingItem.id },
+                data: { soldQty: { increment: deliveredQty } }
+              });
+            }
+          }
+        }
 
         // Return any client-rejected items back to warehouse stock
         if (rejectedQty > 0) {
@@ -8513,7 +8562,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             }
           });
 
-          // If this pre-order was loaded on a lorry, also adjust lorry stock & loading item returnedQty
+          // Adjust lorry stock & loading item returnedQty for rejected units
           if (po.lorryId) {
             const lorryStock = await tx.lorryStock.findUnique({
               where: { lorryId_productId: { lorryId: po.lorryId, productId: poItem.productId } }
@@ -8540,6 +8589,83 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         }
       }
 
+      // Generate Sales Order (Bill) if at least 1 unit was delivered and not already linked
+      let createdOrder: any = null;
+      if (deliveredOrderItems.length > 0 && !po.fulfilledOrderId) {
+        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const countToday = await tx.order.count({
+          where: {
+            createdAt: {
+              gte: new Date(new Date().setHours(0, 0, 0, 0)),
+              lte: new Date(new Date().setHours(23, 59, 59, 999))
+            }
+          }
+        });
+        const orderNumber = `ORD-${dateStr}-${String(countToday + 1).padStart(4, '0')}`;
+
+        const method = String(paymentMethod || 'CASH').toUpperCase();
+        const paid = typeof cashReceived === 'number'
+          ? Math.max(0, Math.min(netTotal, cashReceived))
+          : (method === 'CREDIT' ? 0 : netTotal);
+        const balance = Math.max(0, netTotal - paid);
+        const payStatus = balance <= 0 ? 'PAID' : (paid > 0 ? 'PARTIAL' : 'UNPAID');
+
+        createdOrder = await tx.order.create({
+          data: {
+            orderNumber,
+            customerId: po.customerId,
+            lorryId: po.lorryId || null,
+            routeId: po.routeId || po.customer?.routeId || null,
+            status: 'DELIVERED',
+            paymentStatus: payStatus,
+            paymentMethod: method,
+            subtotal: netTotal,
+            netTotal,
+            cashReceived: paid,
+            paidAmount: paid,
+            balanceAmount: balance,
+            notes: `Generated from Pre-Order ${po.preOrderNumber}${notes ? ` | ${notes}` : ''}`,
+            deliveredAt: new Date(),
+            items: {
+              create: deliveredOrderItems
+            }
+          }
+        });
+
+        for (const item of deliveredOrderItems) {
+          await tx.stockMovement.create({
+            data: {
+              productId: item.productId,
+              type: 'SALE',
+              quantity: -item.quantity,
+              isFreeIssue: false,
+              referenceId: orderNumber,
+              notes: `Pre-Order Sale (${po.preOrderNumber}) to ${po.customer?.name || 'Customer'}`
+            }
+          });
+        }
+
+        if (po.loadingId) {
+          await tx.lorryLoading.update({
+            where: { id: po.loadingId },
+            data: {
+              totalSoldItems: { increment: totalDelivered },
+              totalReturnedItems: { increment: totalRejected },
+              totalSalesAmount: { increment: netTotal },
+              cashCollected: { increment: paid },
+              creditGiven: { increment: balance }
+            }
+          });
+        }
+
+        if (balance > 0) {
+          await tx.customer.update({
+            where: { id: po.customerId },
+            data: { outstandingBalance: { increment: balance } }
+          });
+        }
+      }
+
       const confirmNote = totalRejected > 0
         ? `Evening Confirmed: ${totalDelivered} delivered, ${totalRejected} rejected & returned to stock${notes ? ` (${notes})` : ''}`
         : `Evening Confirmed: All ${totalDelivered} units delivered${notes ? ` (${notes})` : ''}`;
@@ -8548,6 +8674,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         where: { id },
         data: {
           status: 'FULFILLED',
+          fulfilledOrderId: createdOrder ? createdOrder.id : po.fulfilledOrderId,
           confirmedAt: new Date(),
           fulfilledAt: new Date(),
           confirmedBy: confirmedBy || 'Evening Check',
@@ -8562,6 +8689,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
 
       return {
         preOrder: updated,
+        order: createdOrder,
         totalDelivered,
         totalRejected
       };
@@ -8867,8 +8995,8 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
     // Compute sales, cash, credit for each loading sheet
     const enrichedLoadings = loadings.map(load => {
       const loadDateStr = new Date(load.date).toISOString().slice(0, 10);
-      const matchingOrders = orders.filter(o =>
-        o.lorryId === load.lorryId &&
+      const matchingOrders = orders.filter(o => 
+        o.lorryId === load.lorryId && 
         new Date(o.createdAt).toISOString().slice(0, 10) === loadDateStr
       );
 
@@ -9346,9 +9474,9 @@ app.get('/api/reports/route-sales', async (req: Request, res: Response) => {
       const customerIds = new Set(r.customers.map(c => c.id));
 
       // Match orders for this route: directly by routeId, or by assigned lorry or assigned customer
-      const routeOrders = allOrders.filter(o =>
-        o.routeId === r.id ||
-        (o.lorryId && lorryIds.has(o.lorryId)) ||
+      const routeOrders = allOrders.filter(o => 
+        o.routeId === r.id || 
+        (o.lorryId && lorryIds.has(o.lorryId)) || 
         (o.customerId && customerIds.has(o.customerId))
       );
 
@@ -9993,7 +10121,7 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
       const totalOutlets = r.customers.length;
       const coveragePct = totalOutlets > 0 ? +((activeOutlets / totalOutlets) * 100).toFixed(1) : 0;
       const outstandingCredit = r.customers.reduce((sum, c) => sum + (c.outstandingBalance || 0), 0);
-
+      
       const routeTarget = (monthlyTarget / (routes.length || 1));
       const achievementPct = routeTarget > 0 ? +((routeSales / routeTarget) * 100).toFixed(1) : 0;
       const rReturnRate = routeSales > 0 ? +((routeReturns / routeSales) * 100).toFixed(2) : 0;
@@ -10034,7 +10162,7 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
       const target = rep.monthlyTarget > 0 ? rep.monthlyTarget : (monthlyTarget / (reps.length || 1));
       const achievementPct = target > 0 ? +((achievedSales / target) * 100).toFixed(1) : 0;
       const averageBillValue = repOrders.length > 0 ? Math.round(achievedSales / repOrders.length) : 0;
-
+      
       const repVisits = visits.filter(v => v.lorryId === rep.lorryId);
       const repStrike = repVisits.length > 0 ? +((repOrders.length / repVisits.length) * 100).toFixed(1) : 0;
 

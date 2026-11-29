@@ -65,6 +65,7 @@ export const PreOrders: React.FC = () => {
   const [confirmTab, setConfirmTab] = useState<'AWAITING' | 'CONFIRMED'>('AWAITING');
   const [confirmTarget, setConfirmTarget] = useState<PreOrder | null>(null);
   const [confirmQuantities, setConfirmQuantities] = useState<Record<string, number>>({});
+  const [confirmPaymentMethod, setConfirmPaymentMethod] = useState<'CASH' | 'CREDIT'>('CASH');
   const [confirmNotes, setConfirmNotes] = useState<string>('');
   const [submittingConfirm, setSubmittingConfirm] = useState<boolean>(false);
 
@@ -435,6 +436,7 @@ export const PreOrders: React.FC = () => {
       init[item.productId] = item.quantity;
     });
     setConfirmQuantities(init);
+    setConfirmPaymentMethod('CASH');
     setConfirmNotes('');
     setConfirmTarget(po);
   };
@@ -450,12 +452,14 @@ export const PreOrders: React.FC = () => {
       }));
       const res = await PreOrderService.confirm(confirmTarget.id, {
         items: payloadItems,
+        paymentMethod: confirmPaymentMethod,
         notes: confirmNotes.trim() || undefined
       });
+      const billInfo = res.order?.orderNumber ? ` (Sale ${res.order.orderNumber} created)` : '';
       if (res.totalRejected > 0) {
-        showToast('success', `Confirmed ${res.totalDelivered} delivered. ${res.totalRejected} rejected items returned to warehouse stock.`);
+        showToast('success', `Confirmed ${res.totalDelivered} delivered${billInfo}. ${res.totalRejected} rejected returned to stock.`);
       } else {
-        showToast('success', `Confirmed all ${res.totalDelivered} items delivered.`);
+        showToast('success', `Confirmed all ${res.totalDelivered} items delivered${billInfo}.`);
       }
       setConfirmTarget(null);
       loadData();
@@ -1378,15 +1382,28 @@ export const PreOrders: React.FC = () => {
                 </div>
               )}
 
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">Remarks (Optional)</label>
-                <input
-                  type="text"
-                  value={confirmNotes}
-                  onChange={e => setConfirmNotes(e.target.value)}
-                  placeholder="e.g. Shop closed / customer reduced quantity"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Payment Mode</label>
+                  <select
+                    value={confirmPaymentMethod}
+                    onChange={e => setConfirmPaymentMethod(e.target.value as 'CASH' | 'CREDIT')}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none"
+                  >
+                    <option value="CASH">CASH (Paid)</option>
+                    <option value="CREDIT">CREDIT (Unpaid Balance)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Remarks (Optional)</label>
+                  <input
+                    type="text"
+                    value={confirmNotes}
+                    onChange={e => setConfirmNotes(e.target.value)}
+                    placeholder="e.g. Customer reduced qty"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
