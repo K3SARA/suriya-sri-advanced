@@ -91,7 +91,7 @@ export const Inventory: React.FC<InventoryProps> = ({ onNavigateToSuppliers, cur
 
   const loadProducts = async () => {
     try {
-      const data = await ProductService.getAll(lowStockOnly, search);
+      const data = await ProductService.getAll(lowStockOnly);
       setProducts(data);
     } catch (err) {
       console.error('Failed to load inventory', err);
@@ -102,7 +102,7 @@ export const Inventory: React.FC<InventoryProps> = ({ onNavigateToSuppliers, cur
 
   useEffect(() => {
     loadProducts();
-  }, [lowStockOnly, search]);
+  }, [lowStockOnly]);
 
   const handleDelete = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this product? Products with order history cannot be deleted.')) {
@@ -333,9 +333,17 @@ export const Inventory: React.FC<InventoryProps> = ({ onNavigateToSuppliers, cur
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(() => {
+                const q = search.trim().toLowerCase();
                 const filteredProducts = products.filter(p => {
-                  if (materialFilter === 'FINISHED') return !p.isRawMaterial;
-                  if (materialFilter === 'RAW') return Boolean(p.isRawMaterial);
+                  if (materialFilter === 'FINISHED' && p.isRawMaterial) return false;
+                  if (materialFilter === 'RAW' && !p.isRawMaterial) return false;
+                  if (q) {
+                    const matchName = (p.name || '').toLowerCase().includes(q);
+                    const matchSku = (p.sku || '').toLowerCase().includes(q);
+                    const matchBarcode = (p.barcode || '').toLowerCase().includes(q);
+                    const matchCat = (p.category || '').toLowerCase().includes(q);
+                    if (!matchName && !matchSku && !matchBarcode && !matchCat) return false;
+                  }
                   return true;
                 });
 

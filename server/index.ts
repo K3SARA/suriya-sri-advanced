@@ -2698,20 +2698,11 @@ app.get('/api/products', async (req: Request, res: Response) => {
     const { lowStock, search, isRawMaterial } = req.query;
     const where: any = {};
 
-    if (search && typeof search === 'string') {
-      where.OR = [
-        { name: { contains: search } },
-        { sku: { contains: search } },
-        { barcode: { contains: search } } as any,
-        { category: { contains: search } }
-      ];
-    }
-
     if (isRawMaterial !== undefined && isRawMaterial !== 'ALL') {
       where.isRawMaterial = isRawMaterial === 'true';
     }
 
-    const products = await prisma.product.findMany({
+    let products = await prisma.product.findMany({
       where,
       include: {
         supplier: true,
@@ -2725,9 +2716,18 @@ app.get('/api/products', async (req: Request, res: Response) => {
       orderBy: { name: 'asc' }
     });
 
+    if (search && typeof search === 'string' && search.trim()) {
+      const q = search.trim().toLowerCase();
+      products = products.filter(p =>
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q)
+      );
+    }
+
     if (lowStock === 'true') {
-      const filtered = products.filter(p => p.currentStock <= p.minStockAlert);
-      return res.json(filtered);
+      products = products.filter(p => p.currentStock <= p.minStockAlert);
     }
 
     res.json(products);
@@ -2833,8 +2833,8 @@ app.post('/api/products', async (req: Request, res: Response) => {
 
     const validTiers = Array.isArray(priceTiers)
       ? priceTiers
-          .map((t: any) => ({ minQty: parseInt(t.minQty, 10), unitPrice: parseFloat(t.unitPrice) }))
-          .filter((t: any) => t.minQty > 1 && t.unitPrice > 0)
+        .map((t: any) => ({ minQty: parseInt(t.minQty, 10), unitPrice: parseFloat(t.unitPrice) }))
+        .filter((t: any) => t.minQty > 1 && t.unitPrice > 0)
       : [];
 
     const product = await (prisma.product as any).create({
@@ -3628,9 +3628,9 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
@@ -8064,7 +8064,7 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
     const formatted = preOrders.map(po => {
       const totalItemsCount = po.items.reduce((sum, item) => sum + item.quantity, 0);
       const totalEstimatedValue = po.items.reduce((sum, item) => sum + item.lineTotal, 0);
-      
+
       // Stock availability in central warehouse
       const hasAvailableStock = po.items.length > 0 && po.items.every(item => item.product.currentStock >= item.quantity);
 
@@ -8867,8 +8867,8 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
     // Compute sales, cash, credit for each loading sheet
     const enrichedLoadings = loadings.map(load => {
       const loadDateStr = new Date(load.date).toISOString().slice(0, 10);
-      const matchingOrders = orders.filter(o => 
-        o.lorryId === load.lorryId && 
+      const matchingOrders = orders.filter(o =>
+        o.lorryId === load.lorryId &&
         new Date(o.createdAt).toISOString().slice(0, 10) === loadDateStr
       );
 
@@ -9346,9 +9346,9 @@ app.get('/api/reports/route-sales', async (req: Request, res: Response) => {
       const customerIds = new Set(r.customers.map(c => c.id));
 
       // Match orders for this route: directly by routeId, or by assigned lorry or assigned customer
-      const routeOrders = allOrders.filter(o => 
-        o.routeId === r.id || 
-        (o.lorryId && lorryIds.has(o.lorryId)) || 
+      const routeOrders = allOrders.filter(o =>
+        o.routeId === r.id ||
+        (o.lorryId && lorryIds.has(o.lorryId)) ||
         (o.customerId && customerIds.has(o.customerId))
       );
 
@@ -9993,7 +9993,7 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
       const totalOutlets = r.customers.length;
       const coveragePct = totalOutlets > 0 ? +((activeOutlets / totalOutlets) * 100).toFixed(1) : 0;
       const outstandingCredit = r.customers.reduce((sum, c) => sum + (c.outstandingBalance || 0), 0);
-      
+
       const routeTarget = (monthlyTarget / (routes.length || 1));
       const achievementPct = routeTarget > 0 ? +((routeSales / routeTarget) * 100).toFixed(1) : 0;
       const rReturnRate = routeSales > 0 ? +((routeReturns / routeSales) * 100).toFixed(2) : 0;
@@ -10034,7 +10034,7 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
       const target = rep.monthlyTarget > 0 ? rep.monthlyTarget : (monthlyTarget / (reps.length || 1));
       const achievementPct = target > 0 ? +((achievedSales / target) * 100).toFixed(1) : 0;
       const averageBillValue = repOrders.length > 0 ? Math.round(achievedSales / repOrders.length) : 0;
-      
+
       const repVisits = visits.filter(v => v.lorryId === rep.lorryId);
       const repStrike = repVisits.length > 0 ? +((repOrders.length / repVisits.length) * 100).toFixed(1) : 0;
 
