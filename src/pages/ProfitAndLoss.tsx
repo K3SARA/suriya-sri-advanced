@@ -26,6 +26,7 @@ export const ProfitAndLoss: React.FC = () => {
   const [datePreset, setDatePreset] = useState<DatePreset>('today');
   const [dateRange, setDateRange] = useState<{ from?: string; to?: string }>({});
   const [searchProduct, setSearchProduct] = useState<string>('');
+  const [searchBill, setSearchBill] = useState<string>('');
 
   useEffect(() => {
     loadReport();
@@ -109,6 +110,14 @@ export const ProfitAndLoss: React.FC = () => {
     report.productBreakdown.forEach((p: any) => {
       csv += `"${p.name}","${p.sku}","${p.category}",${p.unitsSold},${p.unitsFree},${p.unitPrice},${p.costPrice},${p.revenue},${p.totalCost},${p.grossProfit},${p.margin.toFixed(2)}%\n`;
     });
+
+    if (report.billBreakdown && report.billBreakdown.length > 0) {
+      csv += '\nBILL-WISE NET PROFIT\n';
+      csv += 'Invoice #,Paper Bill #,Date,Customer,Channel,Payment,Units,Net Sale,COGS,Net Profit,Margin %\n';
+      report.billBreakdown.forEach(b => {
+        csv += `"${b.orderNumber}","${b.paperBillNumber || ''}","${new Date(b.date).toLocaleDateString()}","${b.customerName}","${b.channelName}","${b.paymentMethod}",${b.unitsSold},${b.netRevenue},${b.cogs},${b.netProfit},${b.margin.toFixed(2)}%\n`;
+      });
+    }
 
     const encodedUri = encodeURI(csv);
     const link = document.createElement('a');
@@ -591,6 +600,115 @@ export const ProfitAndLoss: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+
+          {/* Bill-Wise Net Profit Table */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Sales Bill-Wise Net Profit
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Per-invoice revenue, cost of goods sold (COGS), and net profit for the selected period.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchBill}
+                  onChange={e => setSearchBill(e.target.value)}
+                  placeholder="Search invoice #, customer, lorry..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+            </div>
+
+            {(() => {
+              const q = searchBill.trim().toLowerCase();
+              const bills = (report.billBreakdown || []).filter(b => {
+                if (!q) return true;
+                return (
+                  b.orderNumber.toLowerCase().includes(q) ||
+                  (b.paperBillNumber || '').toLowerCase().includes(q) ||
+                  b.customerName.toLowerCase().includes(q) ||
+                  b.channelName.toLowerCase().includes(q)
+                );
+              });
+
+              if (bills.length === 0) {
+                return (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No sales bills found for the selected timeframe or search.
+                  </div>
+                );
+              }
+
+              return (
+                <div className="overflow-x-auto border border-slate-100 rounded-2xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                        <th className="py-3 px-4">Invoice #</th>
+                        <th className="py-3 px-4">Customer</th>
+                        <th className="py-3 px-4">Channel</th>
+                        <th className="py-3 px-4 text-center">Payment</th>
+                        <th className="py-3 px-4 text-right">Net Sale</th>
+                        <th className="py-3 px-4 text-right">Cost (COGS)</th>
+                        <th className="py-3 px-4 text-right">Net Profit</th>
+                        <th className="py-3 px-4 text-center">Margin</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {bills.map(b => {
+                        const isProfit = b.netProfit >= 0;
+                        return (
+                          <tr key={b.orderId} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="font-mono font-bold text-slate-900">{b.orderNumber}</div>
+                              <div className="text-[10px] text-slate-400">
+                                {new Date(b.date).toLocaleDateString()}
+                                {b.paperBillNumber ? ` • Slip ${b.paperBillNumber}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-slate-800">{b.customerName}</td>
+                            <td className="py-3 px-4 text-slate-500">{b.channelName}</td>
+                            <td className="py-3 px-4 text-center">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                {b.paymentMethod}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900">
+                              {formatMoney(b.netRevenue)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-slate-500">
+                              {formatMoney(b.cogs)}
+                            </td>
+                            <td className={`py-3 px-4 text-right font-mono font-bold ${isProfit ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {formatMoney(b.netProfit)}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                  b.margin >= 25
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : b.margin > 0
+                                      ? 'bg-amber-50 text-amber-700'
+                                      : 'bg-rose-50 text-rose-700'
+                                }`}
+                              >
+                                {b.margin.toFixed(1)}%
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Product Profitability Contribution Table */}

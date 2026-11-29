@@ -616,6 +616,20 @@ export interface ProfitAndLossReport {
     margin: number;
     expenses?: number;
   }>;
+  billBreakdown?: Array<{
+    orderId: string;
+    orderNumber: string;
+    paperBillNumber: string | null;
+    date: string;
+    customerName: string;
+    channelName: string;
+    paymentMethod: string;
+    unitsSold: number;
+    netRevenue: number;
+    cogs: number;
+    netProfit: number;
+    margin: number;
+  }>;
 }
 
 export interface RecipeItem {

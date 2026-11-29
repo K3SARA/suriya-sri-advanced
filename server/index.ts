@@ -9737,6 +9737,22 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
       margin: number;
     }>();
 
+    // Track bill-wise net profit
+    const billBreakdown: Array<{
+      orderId: string;
+      orderNumber: string;
+      paperBillNumber: string | null;
+      date: string;
+      customerName: string;
+      channelName: string;
+      paymentMethod: string;
+      unitsSold: number;
+      netRevenue: number;
+      cogs: number;
+      netProfit: number;
+      margin: number;
+    }> = [];
+
     for (const order of orders) {
       grossRevenue += order.subtotal;
       discounts += order.discountAmount;
@@ -9758,6 +9774,9 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
       }
       dayStat.revenue += order.netTotal;
 
+      let billCogs = 0;
+      let billUnits = 0;
+
       for (const item of order.items) {
         const prod = item.product;
         const soldQty = item.quantity;
@@ -9767,6 +9786,8 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
         const itemFreeCost = 0;
         const itemLineTotal = item.lineTotal;
 
+        billCogs += itemCogs;
+        billUnits += soldQty;
         cogs += itemCogs;
         freeIssueCost += itemFreeCost;
         totalUnitsSold += soldQty;
@@ -9810,6 +9831,23 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
         prodStat.freeCost += itemFreeCost;
         prodStat.totalCost += (itemCogs + itemFreeCost);
       }
+
+      const billProfit = order.netTotal - billCogs;
+      const billMargin = order.netTotal > 0 ? (billProfit / order.netTotal) * 100 : 0;
+      billBreakdown.push({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        paperBillNumber: order.paperBillNumber || null,
+        date: order.createdAt.toISOString(),
+        customerName: order.customer?.name || 'Walk-in Customer',
+        channelName: order.lorry ? `${order.lorry.vehicleNumber}` : 'Warehouse Counter',
+        paymentMethod: order.paymentMethod || 'CASH',
+        unitsSold: billUnits,
+        netRevenue: order.netTotal,
+        cogs: billCogs,
+        netProfit: billProfit,
+        margin: billMargin
+      });
     }
 
     const totalCostOfSales = cogs + freeIssueCost;
@@ -9914,7 +9952,8 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
       expensesByCategory: Array.from(expenseCategoryMap.values()),
       channelBreakdown,
       productBreakdown,
-      dailyBreakdown
+      dailyBreakdown,
+      billBreakdown
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
