@@ -78,9 +78,9 @@ export const PreOrders: React.FC = () => {
   const [formCustomerId, setFormCustomerId] = useState<string>('');
   const [formDeliveryDate, setFormDeliveryDate] = useState<string>(getTomorrowInputDate());
   const [formNotes, setFormNotes] = useState<string>('');
-  const [formRows, setFormRows] = useState<Array<{ productId: string; quantity: number | ''; unitPrice: number }>>([
-    { productId: '', quantity: 1, unitPrice: 0 }
-  ]);
+  const [formQtyMap, setFormQtyMap] = useState<Record<string, number | ''>>({});
+  const [formProductSearch, setFormProductSearch] = useState<string>('');
+  const [formSelectedOnly, setFormSelectedOnly] = useState<boolean>(false);
   const [submittingForm, setSubmittingForm] = useState<boolean>(false);
 
   const loadData = async () => {
@@ -236,50 +236,16 @@ export const PreOrders: React.FC = () => {
   const hasShortageInLoad = morningPickingList.some(item => item.warehouseStock < item.qty);
 
   // Handlers
-  const handleAddFormRow = () => {
-    setFormRows(prev => [...prev, { productId: '', quantity: 1, unitPrice: 0 }]);
-  };
-
-  const handleRemoveFormRow = (idx: number) => {
-    if (formRows.length === 1) return;
-    setFormRows(prev => prev.filter((_, i) => i !== idx));
-  };
-
-  const handleFormRowChange = (idx: number, field: string, value: any) => {
-    setFormRows(prev =>
-      prev.map((row, i) => {
-        if (i !== idx) return row;
-        if (field === 'productId') {
-          const prod = products.find(p => p.id === value);
-          const maxAvail = availMap.get(value)?.availableForPreOrder ?? (prod?.currentStock || 0);
-          return {
-            ...row,
-            productId: value,
-            unitPrice: prod ? prod.unitPrice : 0,
-            quantity: Math.min(Number(row.quantity) || 1, Math.max(1, maxAvail))
-          };
-        }
-        if (field === 'quantity') {
-          if (value === '') return { ...row, quantity: '' };
-          const parsed = parseInt(String(value), 10);
-          if (isNaN(parsed)) return { ...row, quantity: '' };
-          const prod = products.find(p => p.id === row.productId);
-          const maxAvail = availMap.get(row.productId)?.availableForPreOrder ?? (prod?.currentStock || 9999);
-          const clamped = row.productId ? Math.max(0, Math.min(maxAvail, parsed)) : Math.max(0, parsed);
-          return { ...row, quantity: clamped };
-        }
-        return { ...row, [field]: value };
-      })
-    );
-  };
-
   const handleCreatePreOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formCustomerId) return showToast('error', 'Please select a customer.');
-    const validRows = formRows
-      .filter(r => r.productId && Number(r.quantity) > 0)
-      .map(r => ({ ...r, quantity: Number(r.quantity) }));
-    if (validRows.length === 0) return showToast('error', 'Please add at least one in-stock product.');
+    const validRows = Object.entries(formQtyMap)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([productId, qty]) => {
+        const prod = products.find(p => p.id === productId);
+        return { productId, quantity: Number(qty), unitPrice: prod?.unitPrice || 0 };
+      });
+    if (validRows.length === 0) return showToast('error', 'Please enter a quantity for at least one in-stock product.');
 
     try {
       setSubmittingForm(true);
@@ -295,7 +261,9 @@ export const PreOrders: React.FC = () => {
       setFormCustomerId('');
       setFormNotes('');
       setFormDeliveryDate(getTomorrowInputDate());
-      setFormRows([{ productId: '', quantity: 1, unitPrice: 0 }]);
+      setFormQtyMap({});
+      setFormProductSearch('');
+      setFormSelectedOnly(false);
       loadData();
     } catch (err: any) {
       showToast('error', err.response?.data?.error || err.message || 'Failed to create pre-order');
@@ -1167,144 +1135,220 @@ export const PreOrders: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreatePreOrder} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Customer <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={formCustomerId}
-                    onChange={e => setFormCustomerId(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
-                  >
-                    <option value="">-- Choose Customer --</option>
-                    {customers.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.code || c.city})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <form onSubmit={handleCreatePreOrder} className="flex flex-col max-h-[80vh]">
+              <div className="p-5 pb-3 space-y-3 border-b border-slate-100">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Customer <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={formCustomerId}
+                      onChange={e => setFormCustomerId(e.target.value)}
+                      required
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                    >
+                      <option value="">-- Choose Customer --</option>
+                      {customers.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code || c.city})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">
-                    Delivery Date
-                  </label>
-                  <div className="relative">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="date"
-                      value={formDeliveryDate}
-                      onChange={e => setFormDeliveryDate(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
-                    />
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 block mb-1">
+                      Delivery Date
+                    </label>
+                    <div className="relative">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="date"
+                        value={formDeliveryDate}
+                        onChange={e => setFormDeliveryDate(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* In-Stock Products */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-600">
-                    In-Stock Products <span className="text-rose-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAddFormRow}
-                    className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Item
-                  </button>
+                <div>
+                  <input
+                    type="text"
+                    value={formNotes}
+                    onChange={e => setFormNotes(e.target.value)}
+                    placeholder="Notes (optional, e.g. Morning delivery before 10 AM)"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
+                  />
                 </div>
 
-                <div className="space-y-2">
-                  {formRows.map((row, index) => {
-                    const maxAvail = row.productId
-                      ? (availMap.get(row.productId)?.availableForPreOrder ?? 0)
-                      : 0;
-                    return (
-                      <div
-                        key={index}
-                        className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-2xl border border-slate-200/70"
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={formProductSearch}
+                      onChange={e => setFormProductSearch(e.target.value)}
+                      placeholder="Search product name or SKU..."
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-7 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                    />
+                    {formProductSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setFormProductSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
                       >
-                        <div className="flex-1 min-w-0">
-                          <select
-                            value={row.productId}
-                            onChange={e => handleFormRowChange(index, 'productId', e.target.value)}
-                            required
-                            className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none"
-                          >
-                            <option value="">-- Select In-Stock Product --</option>
-                            {inStockProducts.map(p => {
-                              const av = availMap.get(p.id)?.availableForPreOrder ?? p.currentStock;
-                              return (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} (Avail: {av} {p.unit})
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  {(() => {
+                    const selectedCount = Object.values(formQtyMap).filter(q => Number(q) > 0).length;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setFormSelectedOnly(prev => !prev)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+                          formSelectedOnly
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        Picked ({selectedCount})
+                      </button>
+                    );
+                  })()}
+                </div>
+              </div>
 
-                        <div className="w-20 shrink-0">
-                          <input
-                            type="number"
-                            min={1}
-                            max={maxAvail || undefined}
-                            value={row.quantity}
-                            onChange={e => handleFormRowChange(index, 'quantity', e.target.value)}
-                            onBlur={() => {
-                              if (!row.quantity || Number(row.quantity) < 1) {
-                                handleFormRowChange(index, 'quantity', 1);
-                              }
-                            }}
-                            className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold text-center text-slate-900 focus:outline-none"
-                          />
-                        </div>
+              {/* Scrollable Search & Tap In-Stock Product List */}
+              <div className="p-4 space-y-2 overflow-y-auto flex-1 bg-slate-50/50">
+                {(() => {
+                  const q = formProductSearch.trim().toLowerCase();
+                  const list = inStockProducts.filter(p => {
+                    if (formSelectedOnly && !(Number(formQtyMap[p.id]) > 0)) return false;
+                    if (!q) return true;
+                    return p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q);
+                  });
 
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFormRow(index)}
-                          disabled={formRows.length === 1}
-                          className="p-1 text-slate-400 hover:text-rose-500 rounded-lg disabled:opacity-30 cursor-pointer"
-                        >
-                          ✕
-                        </button>
+                  if (list.length === 0) {
+                    return (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        {formSelectedOnly ? 'No items picked yet.' : 'No matching in-stock products found.'}
                       </div>
                     );
-                  })}
-                </div>
+                  }
+
+                  return list.slice(0, 80).map(p => {
+                    const av = availMap.get(p.id)?.availableForPreOrder ?? p.currentStock;
+                    const rawQty = formQtyMap[p.id];
+                    const numQty = Number(rawQty) || 0;
+                    const isSelected = numQty > 0;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition ${
+                          isSelected ? 'bg-blue-50/60 border-blue-300' : 'bg-white border-slate-200/80'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-xs text-slate-900 truncate">{p.name}</div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {p.sku} &bull; <span className="text-emerald-700 font-semibold">Avail: {av} {p.unit}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = Math.max(0, numQty - 1);
+                              setFormQtyMap(prev => {
+                                const copy = { ...prev };
+                                if (next <= 0) delete copy[p.id];
+                                else copy[p.id] = next;
+                                return copy;
+                              });
+                            }}
+                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={av}
+                            placeholder="0"
+                            value={rawQty === undefined ? '' : rawQty}
+                            onChange={e => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                setFormQtyMap(prev => ({ ...prev, [p.id]: '' }));
+                                return;
+                              }
+                              const parsed = parseInt(raw, 10);
+                              if (isNaN(parsed)) return;
+                              const clamped = Math.max(0, Math.min(av, parsed));
+                              setFormQtyMap(prev => ({ ...prev, [p.id]: clamped }));
+                            }}
+                            onBlur={() => {
+                              if (formQtyMap[p.id] === '' || formQtyMap[p.id] === 0) {
+                                setFormQtyMap(prev => {
+                                  const copy = { ...prev };
+                                  delete copy[p.id];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            className="w-14 h-7 bg-white border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = Math.min(av, numQty + 1);
+                              setFormQtyMap(prev => ({ ...prev, [p.id]: next }));
+                            }}
+                            className="w-7 h-7 rounded-lg bg-slate-900/10 hover:bg-slate-900/20 text-slate-900 font-bold text-sm flex items-center justify-center cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">Notes (Optional)</label>
-                <input
-                  type="text"
-                  value={formNotes}
-                  onChange={e => setFormNotes(e.target.value)}
-                  placeholder="e.g. Morning delivery before 10 AM"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingForm || inStockProducts.length === 0}
-                  className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {submittingForm ? 'Booking...' : 'Confirm Pre-Order'}
-                </button>
-              </div>
+              {(() => {
+                const picked = Object.entries(formQtyMap).filter(([, q]) => Number(q) > 0);
+                const totalUnits = picked.reduce((s, [, q]) => s + Number(q), 0);
+                return (
+                  <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
+                    <div className="text-xs text-slate-600">
+                      <strong className="text-slate-900">{picked.length}</strong> items &bull;{' '}
+                      <strong className="text-slate-900 font-mono">{totalUnits}</strong> units
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateModal(false)}
+                        className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingForm || picked.length === 0}
+                        className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {submittingForm ? 'Booking...' : 'Confirm Pre-Order'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           </div>
         </div>

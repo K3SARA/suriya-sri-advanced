@@ -216,7 +216,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [customerPreOrders, setCustomerPreOrders] = useState<PreOrder[]>([]);
   const [fulfilledPreOrderIds, setFulfilledPreOrderIds] = useState<string[]>([]);
   const [showPreOrderModal, setShowPreOrderModal] = useState<boolean>(false);
-  const [preOrderRows, setPreOrderRows] = useState<Array<{ productId: string; quantity: number | '' }>>([{ productId: '', quantity: 1 }]);
+  const [preOrderQtyMap, setPreOrderQtyMap] = useState<Record<string, number | ''>>({});
+  const [preOrderSearch, setPreOrderSearch] = useState<string>('');
+  const [preOrderSelectedOnly, setPreOrderSelectedOnly] = useState<boolean>(false);
   const [preOrderDeliveryDate, setPreOrderDeliveryDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
@@ -1327,6 +1329,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   };
 
   const handleOpenPreOrderModal = async () => {
+    setPreOrderSearch('');
+    setPreOrderSelectedOnly(false);
     setShowPreOrderModal(true);
     try {
       const avail = await PreOrderService.getStockAvailability();
@@ -1346,11 +1350,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       setErrorMessage('Please select a customer first to take a pre-order.');
       return;
     }
-    const validItems = preOrderRows
-      .filter(r => r.productId && Number(r.quantity) > 0)
-      .map(r => ({ productId: r.productId, quantity: Number(r.quantity) }));
+    const validItems = Object.entries(preOrderQtyMap)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([productId, qty]) => ({ productId, quantity: Number(qty) }));
     if (validItems.length === 0) {
-      setErrorMessage('Please select at least one in-stock product to pre-order.');
+      setErrorMessage('Please enter a quantity for at least one in-stock product.');
       return;
     }
     try {
@@ -1365,7 +1369,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         items: validItems
       });
       setShowPreOrderModal(false);
-      setPreOrderRows([{ productId: '', quantity: 1 }]);
+      setPreOrderQtyMap({});
+      setPreOrderSearch('');
       setPreOrderNotes('');
       setAutoCheckinToast('✓ Pre-order booked! Scheduled for morning lorry load.');
       setTimeout(() => setAutoCheckinToast(null), 4000);
@@ -6545,131 +6550,200 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreatePreOrder} className="p-4 space-y-3.5 max-h-[75vh] overflow-y-auto">
-              <div>
-                <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                  Delivery Date
-                </label>
-                <input
-                  type="date"
-                  value={preOrderDeliveryDate}
-                  onChange={e => setPreOrderDeliveryDate(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-600">
-                    In-Stock Products <span className="text-rose-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setPreOrderRows(prev => [...prev, { productId: '', quantity: 1 }])}
-                    className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" /> Add Item
-                  </button>
+            <form onSubmit={handleCreatePreOrder} className="flex flex-col max-h-[82vh]">
+              <div className="p-4 space-y-3 border-b border-slate-100">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Delivery Date</label>
+                    <input
+                      type="date"
+                      value={preOrderDeliveryDate}
+                      onChange={e => setPreOrderDeliveryDate(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Remarks (Optional)</label>
+                    <input
+                      type="text"
+                      value={preOrderNotes}
+                      onChange={e => setPreOrderNotes(e.target.value)}
+                      placeholder="e.g. Morning delivery"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  {preOrderRows.map((row, idx) => {
-                    const maxAvail = row.productId
-                      ? (preOrderStockAvail[row.productId] ?? (products.find(p => p.id === row.productId)?.currentStock || 0))
-                      : 1;
+                {/* Search & Selected Filter */}
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={preOrderSearch}
+                      onChange={e => setPreOrderSearch(e.target.value)}
+                      placeholder="Search product name or SKU..."
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-7 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    {preOrderSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setPreOrderSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  {(() => {
+                    const selectedCount = Object.values(preOrderQtyMap).filter(q => Number(q) > 0).length;
                     return (
-                      <div key={idx} className="flex items-center gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200/80">
-                        <select
-                          value={row.productId}
-                          onChange={e => {
-                            const pid = e.target.value;
-                            const avail = preOrderStockAvail[pid] ?? (products.find(p => p.id === pid)?.currentStock || 1);
-                            setPreOrderRows(prev =>
-                              prev.map((r, i) => (i === idx ? { ...r, productId: pid, quantity: Math.min(r.quantity || 1, Math.max(1, avail)) } : r))
-                            );
-                          }}
-                          required
-                          className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none"
-                        >
-                          <option value="">-- Choose In-Stock Product --</option>
-                          {products
-                            .filter(p => (preOrderStockAvail[p.id] ?? p.currentStock ?? 0) > 0)
-                            .map(p => {
-                              const avail = preOrderStockAvail[p.id] ?? p.currentStock;
-                              return (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} (Avail: {avail} {p.unit})
-                                </option>
-                              );
-                            })}
-                        </select>
-                        <input
-                          type="number"
-                          min="1"
-                          max={maxAvail || undefined}
-                          value={row.quantity}
-                          onChange={e => {
-                            const raw = e.target.value;
-                            if (raw === '') {
-                              setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: '' } : r)));
-                              return;
-                            }
-                            const parsed = parseInt(raw, 10);
-                            if (isNaN(parsed)) return;
-                            const val = row.productId ? Math.max(0, Math.min(maxAvail || 1, parsed)) : Math.max(0, parsed);
-                            setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)));
-                          }}
-                          onBlur={() => {
-                            if (!row.quantity || Number(row.quantity) < 1) {
-                              setPreOrderRows(prev => prev.map((r, i) => (i === idx ? { ...r, quantity: 1 } : r)));
-                            }
-                          }}
-                          required
-                          className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 text-center focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={preOrderRows.length === 1}
-                          onClick={() => setPreOrderRows(prev => prev.filter((_, i) => i !== idx))}
-                          className="p-1 text-slate-400 hover:text-rose-500 disabled:opacity-30 cursor-pointer"
-                        >
-                          ✕
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreOrderSelectedOnly(prev => !prev)}
+                        className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer shrink-0 ${
+                          preOrderSelectedOnly
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        Picked ({selectedCount})
+                      </button>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {/* Scrollable Search & Tap Product List */}
+              <div className="p-3 space-y-2 overflow-y-auto flex-1 bg-slate-50/50">
+                {(() => {
+                  const q = preOrderSearch.trim().toLowerCase();
+                  const list = products
+                    .filter(p => (preOrderStockAvail[p.id] ?? p.currentStock ?? 0) > 0)
+                    .filter(p => {
+                      if (preOrderSelectedOnly && !(Number(preOrderQtyMap[p.id]) > 0)) return false;
+                      if (!q) return true;
+                      return p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q);
+                    });
+
+                  if (list.length === 0) {
+                    return (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        {preOrderSelectedOnly ? 'No items picked yet.' : 'No matching in-stock products found.'}
                       </div>
                     );
-                  })}
-                </div>
+                  }
+
+                  return list.slice(0, 80).map(p => {
+                    const avail = preOrderStockAvail[p.id] ?? p.currentStock ?? 0;
+                    const rawQty = preOrderQtyMap[p.id];
+                    const numQty = Number(rawQty) || 0;
+                    const isSelected = numQty > 0;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition ${
+                          isSelected ? 'bg-indigo-50/70 border-indigo-300' : 'bg-white border-slate-200/80'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-xs text-slate-900 truncate">{p.name}</div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {p.sku} &bull; <span className="text-emerald-700 font-semibold">Avail: {avail} {p.unit}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = Math.max(0, numQty - 1);
+                              setPreOrderQtyMap(prev => {
+                                const copy = { ...prev };
+                                if (next <= 0) delete copy[p.id];
+                                else copy[p.id] = next;
+                                return copy;
+                              });
+                            }}
+                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min="0"
+                            max={avail}
+                            placeholder="0"
+                            value={rawQty === undefined ? '' : rawQty}
+                            onChange={e => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                setPreOrderQtyMap(prev => ({ ...prev, [p.id]: '' }));
+                                return;
+                              }
+                              const parsed = parseInt(raw, 10);
+                              if (isNaN(parsed)) return;
+                              const clamped = Math.max(0, Math.min(avail, parsed));
+                              setPreOrderQtyMap(prev => ({ ...prev, [p.id]: clamped }));
+                            }}
+                            onBlur={() => {
+                              if (preOrderQtyMap[p.id] === '' || preOrderQtyMap[p.id] === 0) {
+                                setPreOrderQtyMap(prev => {
+                                  const copy = { ...prev };
+                                  delete copy[p.id];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            className="w-14 h-7 bg-white border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = Math.min(avail, numQty + 1);
+                              setPreOrderQtyMap(prev => ({ ...prev, [p.id]: next }));
+                            }}
+                            className="w-7 h-7 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-bold text-sm flex items-center justify-center cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                  Customer Remarks / Target Date
-                </label>
-                <input
-                  type="text"
-                  value={preOrderNotes}
-                  onChange={e => setPreOrderNotes(e.target.value)}
-                  placeholder="e.g. Bring on next route run"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowPreOrderModal(false)}
-                  className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingPreOrder}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {submittingPreOrder ? 'Saving...' : 'Confirm Pre-Order'}
-                </button>
-              </div>
+              {/* Sticky Bottom Confirm Bar */}
+              {(() => {
+                const picked = Object.entries(preOrderQtyMap).filter(([, q]) => Number(q) > 0);
+                const totalUnits = picked.reduce((s, [, q]) => s + Number(q), 0);
+                return (
+                  <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
+                    <div className="text-xs text-slate-600">
+                      <strong className="text-slate-900">{picked.length}</strong> items &bull;{' '}
+                      <strong className="text-indigo-700 font-mono">{totalUnits}</strong> units
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPreOrderModal(false)}
+                        className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingPreOrder || picked.length === 0}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {submittingPreOrder ? 'Saving...' : 'Confirm Pre-Order'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           </div>
         </div>
