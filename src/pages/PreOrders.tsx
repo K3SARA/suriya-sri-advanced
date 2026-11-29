@@ -14,7 +14,8 @@ import {
   ArrowRight,
   RotateCcw,
   ClipboardCheck,
-  AlertCircle
+  AlertCircle,
+  Printer
 } from 'lucide-react';
 import { PreOrder, Customer, Product, Route, Lorry } from '../types';
 import { PreOrderService, CustomerService, ProductService, RouteService, LorryService } from '../services/api';
@@ -310,6 +311,99 @@ export const PreOrders: React.FC = () => {
 
   const handleTogglePreOrderSelection = (id: string) => {
     setSelectedPreOrderIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const handlePrintMorningPickingList = () => {
+    if (morningPickingList.length === 0) return;
+    const lorry = lorries.find(l => l.id === selectedLorryId);
+    const totalUnits = morningPickingList.reduce((sum, i) => sum + i.qty, 0);
+    const printWin = window.open('', '_blank', 'width=850,height=950');
+    if (!printWin) return;
+
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>Morning Lorry Load Summary - ${lorry?.vehicleNumber || 'Lorry'}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; font-size: 12px; }
+            .header { display: flex; align-items: center; justify-content: space-between; border: 1px solid #cbd5e1; padding: 14px 18px; margin-bottom: 16px; }
+            .header-left { display: flex; flex-direction: column; align-items: center; }
+            .header-left img { width: 52px; height: 52px; object-fit: contain; }
+            .header-center { flex: 1; text-align: center; }
+            .header-center h1 { margin: 0; font-size: 16px; letter-spacing: 0.5px; }
+            .header-center p { margin: 2px 0; font-size: 11px; color: #334155; }
+            .title { text-align: center; font-size: 14px; font-weight: bold; text-transform: uppercase; margin: 10px 0 14px; letter-spacing: 0.6px; }
+            .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; border: 1px solid #1e293b; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+            .meta div { font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+            th, td { border: 1px solid #1e293b; padding: 7px 10px; text-align: left; }
+            th { background: #f8fafc; font-size: 11px; text-transform: uppercase; }
+            .num { text-align: right; font-family: monospace; font-weight: bold; }
+            .center { text-align: center; font-family: monospace; }
+            .total-row td { background: #f1f5f9; font-weight: bold; }
+            .sigs { display: flex; justify-content: space-between; margin-top: 48px; padding: 0 24px; }
+            .sig-box { text-align: center; width: 180px; border-top: 1px dotted #475569; padding-top: 6px; font-size: 11px; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div class="header-left">
+              <img src="${window.location.origin}/pepsi-logo.png" alt="Pepsi" />
+              <span style="font-size:10px;font-weight:bold;">pepsi</span>
+            </div>
+            <div class="header-center">
+              <h1>SURIYA SRI HOLDINGS PVT LTD</h1>
+              <p>431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA</p>
+              <p>Tel: 077 022 2802 / 077 161 6370 / 075 777 8222 | Email: suriyasriholdings@gmail.com</p>
+            </div>
+          </div>
+          <div class="title">Morning Lorry Load — Item-Wise Summary</div>
+          <div class="meta">
+            <div><strong>Lorry:</strong> ${lorry?.vehicleNumber || 'N/A'} (${lorry?.driverName || 'Driver'})</div>
+            <div><strong>Date &amp; Time:</strong> ${new Date().toLocaleString('en-GB')}</div>
+            <div><strong>Route:</strong> ${lorry?.route?.name || 'All Routes'}</div>
+            <div><strong>Selected Pre-Orders:</strong> ${selectedPreOrderIds.length} Orders</div>
+            ${loadNotes ? `<div style="grid-column: span 2;"><strong>Dispatch Note:</strong> ${loadNotes}</div>` : ''}
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th class="center" style="width:36px;">#</th>
+                <th>SKU</th>
+                <th>Product Name</th>
+                <th class="num">Load Qty</th>
+                <th class="num">Warehouse Stock</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${morningPickingList.map((item, idx) => `
+                <tr>
+                  <td class="center">${idx + 1}</td>
+                  <td style="font-family:monospace;">${item.sku || '—'}</td>
+                  <td><strong>${item.name}</strong></td>
+                  <td class="num">${item.qty} ${item.unit}</td>
+                  <td class="num">${item.warehouseStock} ${item.unit}</td>
+                </tr>
+              `).join('')}
+              <tr class="total-row">
+                <td colspan="3" style="text-align:right;">TOTAL ITEMS: ${morningPickingList.length} SKUs</td>
+                <td class="num">${totalUnits} Units</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="sigs">
+            <div class="sig-box">Storekeeper Signature</div>
+            <div class="sig-box">Driver / Rep Signature</div>
+          </div>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
   };
 
   const handleLoadLorry = async () => {
@@ -812,14 +906,27 @@ export const PreOrders: React.FC = () => {
           {/* Right: Morning Picking Summary & Load Button */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between space-y-4">
             <div className="space-y-4">
-              <div className="pb-3 border-b border-slate-100">
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Boxes className="w-4 h-4 text-slate-700" />
-                  <span>2. Morning Picking List</span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Exact quantities to load from warehouse into the lorry.
-                </p>
+              <div className="pb-3 border-b border-slate-100 flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Boxes className="w-4 h-4 text-slate-700" />
+                    <span>2. Morning Picking List</span>
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Exact quantities to load from warehouse into the lorry.
+                  </p>
+                </div>
+                {morningPickingList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePrintMorningPickingList}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    title="Print Morning Lorry Load Item-Wise Summary"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print</span>
+                  </button>
+                )}
               </div>
 
               {morningPickingList.length === 0 ? (
