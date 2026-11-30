@@ -292,15 +292,28 @@ export const Settings: React.FC = () => {
   };
 
   const handleWipeDatabase = async () => {
-    const confirmed = window.confirm(
-      '⚠️ WARNING: Are you sure you want to completely wipe all demo data?\n\nThis will permanently delete all products, customers, bills, payments, and expenses, leaving a clean business database with only your Administrator login.'
+    const typed = window.prompt(
+      '⚠️ FACTORY RESET WARNING\n\nThis will permanently delete ALL products, customers, pre-orders, sales bills, payments, bank records, lorries, routes, and expenses.\n\nOnly your Administrator account (admin / admin123) will remain.\n\nType RESET to confirm:'
     );
-    if (!confirmed) return;
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== 'RESET') {
+      setBackupError('Reset cancelled: you must type RESET to confirm.');
+      return;
+    }
 
     try {
       setImportingBackup(true);
       setBackupError(null);
       const res = await BackupService.wipeDatabase();
+
+      // Clear cached offline queues/data so the browser starts completely fresh
+      const keysToKeep = new Set(['distributor_auth_user', 'distributor_font_size', 'distributor_currency', 'distributor_custom_server_url']);
+      Object.keys(localStorage).forEach(k => {
+        if (!keysToKeep.has(k)) {
+          localStorage.removeItem(k);
+        }
+      });
+
       setBackupSuccess(res.message);
       setTimeout(() => setBackupSuccess(null), 8000);
       await loadData();
@@ -1099,20 +1112,22 @@ export const Settings: React.FC = () => {
           </div>
         </div>
 
-        {/* Clear Demo Data */}
-        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Factory Reset / Wipe All Data */}
+        <div className="pt-4 border-t border-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/40 p-4 rounded-2xl border border-rose-200/70">
           <div>
-            <span className="text-xs font-bold text-slate-800 block">Clear All Demo & Test Data</span>
-            <span className="text-[11px] text-slate-400">Purge all sample customers, bills, products, and expenses to start completely fresh. Keeps your admin login.</span>
+            <span className="text-xs font-bold text-rose-900 block">Reset App &amp; Wipe All Data</span>
+            <span className="text-[11px] text-rose-700/80">
+              Permanently deletes all customers, products, pre-orders, bills, payments, bank entries, lorries, and expenses to begin completely fresh. Keeps only the Admin login.
+            </span>
           </div>
           <button
             type="button"
             onClick={handleWipeDatabase}
             disabled={importingBackup}
-            className="py-2 px-3.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition shrink-0 self-start sm:self-auto cursor-pointer"
+            className="py-2.5 px-4 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition shrink-0 self-start sm:self-auto cursor-pointer shadow-xs disabled:opacity-50"
           >
-            <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-            <span>Wipe Demo Data</span>
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{importingBackup ? 'Wiping...' : 'Wipe All Data'}</span>
           </button>
         </div>
       </div>

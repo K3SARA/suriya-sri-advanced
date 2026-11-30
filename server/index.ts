@@ -2639,48 +2639,60 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
   }
 });
 
-// Purge all demo/transactional data and retain only default admin account
+// Purge ALL data (transactions, master data, bank, pre-orders, fleet, HR) and reset to fresh state with default admin
 app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
   try {
-    await prisma.billPaymentAllocation.deleteMany();
-    await prisma.customerPayment.deleteMany();
-    await prisma.orderReturn.deleteMany();
-    await prisma.orderItem.deleteMany();
-    await prisma.order.deleteMany();
-    await prisma.lorryLoadingItem.deleteMany();
-    await prisma.lorryLoading.deleteMany();
-    await prisma.purchaseOrderItem.deleteMany();
-    await prisma.purchaseOrder.deleteMany();
-    await prisma.payroll.deleteMany();
-    await prisma.salaryAdvance.deleteMany();
-    await prisma.attendance.deleteMany();
-    await prisma.expense.deleteMany();
-    await prisma.lorryStock.deleteMany();
-    await prisma.stockMovement.deleteMany();
-    await prisma.productionRunItem.deleteMany();
-    await prisma.productionRun.deleteMany();
-    await prisma.recipeItem.deleteMany();
-    await prisma.recipe.deleteMany();
-    await prisma.customer.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.supplier.deleteMany();
-    await prisma.employee.deleteMany();
-    await prisma.user.deleteMany();
-    await prisma.lorry.deleteMany();
-    await prisma.route.deleteMany();
+    await prisma.$transaction(async (tx) => {
+      await tx.billPaymentAllocation.deleteMany();
+      await tx.customerPayment.deleteMany();
+      await tx.customerBottleTransaction.deleteMany();
+      await tx.customerVisit.deleteMany();
+      await tx.preOrderItem.deleteMany();
+      await tx.preOrder.deleteMany();
+      await tx.orderReturn.deleteMany();
+      await tx.orderItem.deleteMany();
+      await tx.order.deleteMany();
+      await tx.lorryStockTransferItem.deleteMany();
+      await tx.lorryStockTransfer.deleteMany();
+      await tx.lorryLoadingItem.deleteMany();
+      await tx.lorryLoading.deleteMany();
+      await tx.lorryLocationHistory.deleteMany();
+      await tx.purchaseOrderItem.deleteMany();
+      await tx.purchaseOrder.deleteMany();
+      await tx.payroll.deleteMany();
+      await tx.salaryAdvance.deleteMany();
+      await tx.attendance.deleteMany();
+      await tx.expense.deleteMany();
+      await tx.bankTransaction.deleteMany();
+      await tx.bankAccount.deleteMany();
+      await tx.lorryStock.deleteMany();
+      await tx.stockMovement.deleteMany();
+      await tx.productPriceTier.deleteMany();
+      await tx.productionRunItem.deleteMany();
+      await tx.productionRun.deleteMany();
+      await tx.recipeItem.deleteMany();
+      await tx.recipe.deleteMany();
+      await tx.customer.deleteMany();
+      await tx.product.deleteMany();
+      await tx.supplier.deleteMany();
+      await tx.employee.deleteMany();
+      await tx.user.deleteMany();
+      await tx.lorry.deleteMany();
+      await tx.route.deleteMany();
 
-    await prisma.user.create({
-      data: {
-        username: 'admin',
-        password: 'admin123',
-        fullName: 'Administrator',
-        role: 'ADMIN'
-      }
+      await tx.user.create({
+        data: {
+          username: 'admin',
+          password: 'admin123',
+          fullName: 'Administrator',
+          role: 'ADMIN'
+        }
+      });
     });
 
     return res.json({
       success: true,
-      message: 'All demo and test data purged successfully. Database is now completely clean.'
+      message: 'All data wiped successfully. App has been reset to a fresh state (Admin login: admin / admin123).'
     });
   } catch (err: any) {
     console.error('[Database Wipe Error]', err);
