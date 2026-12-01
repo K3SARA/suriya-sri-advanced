@@ -8601,7 +8601,7 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
 app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived } = req.body;
+    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false } = req.body;
 
     const result = await prisma.$transaction(async (tx) => {
       const po = await tx.preOrder.findUnique({
@@ -8704,8 +8704,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
           }
         }
 
-        // Return any client-rejected items back to warehouse stock
-        if (rejectedQty > 0) {
+        // Return any client-rejected items either back to warehouse stock OR keep temporarily on lorry
+        if (rejectedQty > 0 && !keepReturnsInLorry) {
           await tx.product.update({
             where: { id: poItem.productId },
             data: { currentStock: { increment: rejectedQty } }
@@ -8836,8 +8836,10 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
       }
 
       const confirmNote = totalRejected > 0
-        ? `Evening Confirmed: ${totalDelivered} delivered, ${totalRejected} rejected & returned to stock${notes ? ` (${notes})` : ''}`
-        : `Evening Confirmed: All ${totalDelivered} units delivered${notes ? ` (${notes})` : ''}`;
+        ? (keepReturnsInLorry
+          ? `Lorry Confirmed: ${totalDelivered} delivered, ${totalRejected} returned to lorry${notes ? ` (${notes})` : ''}`
+          : `Evening Confirmed: ${totalDelivered} delivered, ${totalRejected} rejected & returned to stock${notes ? ` (${notes})` : ''}`)
+        : `Confirmed: All ${totalDelivered} units delivered${notes ? ` (${notes})` : ''}`;
 
       const updated = await tx.preOrder.update({
         where: { id },

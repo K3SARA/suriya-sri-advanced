@@ -13,10 +13,13 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  RotateCcw,
+  ArrowDownToLine,
+  X
 } from 'lucide-react';
-import { Customer, PreOrder, Order, User } from '../types';
-import { CustomerService, PreOrderService, OrderService } from '../services/api';
+import { Customer, PreOrder, Order, User, LorryStock } from '../types';
+import { CustomerService, PreOrderService, OrderService, LorryService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
 import { InvoiceModal } from '../components/InvoiceModal';
 
@@ -30,6 +33,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [preOrders, setPreOrders] = useState<PreOrder[]>([]);
+  const [lorryStocks, setLorryStocks] = useState<LorryStock[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Page 2: Customer Search
@@ -40,7 +44,14 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const [showDelivered, setShowDelivered] = useState<boolean>(false);
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CREDIT'>('CASH');
+  const [returnModeBillId, setReturnModeBillId] = useState<string | null>(null);
+  const [acceptedQtyMap, setAcceptedQtyMap] = useState<Record<string, number>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  // Unload Lorry to Stock Modal
+  const [showUnloadModal, setShowUnloadModal] = useState<boolean>(false);
+  const [unloadQtyMap, setUnloadQtyMap] = useState<Record<string, number>>({});
+  const [unloadingStock, setUnloadingStock] = useState<boolean>(false);
 
   // Page 4: Generated Bill Modal
   const [generatedOrder, setGeneratedOrder] = useState<Order | null>(null);
@@ -48,18 +59,21 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToast({ type, text });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
   };
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [custs, pos] = await Promise.all([
+      const [custs, pos, lorryData] = await Promise.all([
         CustomerService.getAll(),
-        PreOrderService.getAll()
+        PreOrderService.getAll(),
+        user.lorryId ? LorryService.getById(user.lorryId).catch(() => null) : Promise.resolve(null)
       ]);
       setCustomers(custs);
       setPreOrders(pos);
+      const activeStocks = (lorryData?.lorryStocks || []).filter((s: LorryStock) => s.quantity > 0);
+      setLorryStocks(activeStocks);
     } catch (err: any) {
       showToast('error', err.message || 'Failed to load lorry delivery data.');
     } finally {
@@ -71,7 +85,12 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     loadData();
   }, []);
 
-  // Count active (not yet delivered) pre-orders per customer (prioritizing this lorry's LOADED or PENDING pre-orders)
+  const totalUnitsOnLorry = useMemo(
+    () => lorryStocks.reduce((s, st) => s + (st.quantity || 0), 0),
+    [lorryStocks]
+  );
+
+  // Count active (not yet delivered) pre-orders per customer
   const activeCountByCustomer = useMemo(() => {
     const map = new Map<string, number>();
     preOrders.forEach(po => {
@@ -84,7 +103,6 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     return map;
   }, [preOrders, user.lorryId]);
 
-  // Filtered & sorted customers (customers with pre-orders first)
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
     return customers
@@ -105,7 +123,6 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
       });
   }, [customers, customerSearch, activeCountByCustomer]);
 
-  // Bills for the selected customer
   const customerBills = useMemo(() => {
     if (!selectedCustomer) return { pending: [], delivered: [] };
     const allForCust = preOrders.filter(po => po.customerId === selectedCustomer.id);
@@ -124,21 +141,53 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const handleSelectCustomer = (cust: Customer) => {
     setSelectedCustomer(cust);
     setSelectedBillId(null);
+    setReturnModeBillId(null);
+    setAcceptedQtyMap({});
     setShowDelivered(false);
     setPaymentMethod('CASH');
+  };
+
+  const handleToggleReturnMode = (po: PreOrder) => {
+    if (returnModeBillId === po.id) {
+      setReturnModeBillId(null);
+      setAcceptedQtyMap({});
+    } else {
+      const init: Record<string, number> = {};
+      po.items.forEach(it => {
+        init[it.productId] = it.quantity;
+      });
+      setAcceptedQtyMap(init);
+      setReturnModeBillId(po.id);
+    }
   };
 
   const handleMarkDelivered = async (po: PreOrder) => {
     try {
       setSubmittingId(po.id);
+      const isReturnMode = returnModeBillId === po.id;
+      const itemsPayload = po.items.map(it => ({
+        productId: it.productId,
+        deliveredQty: isReturnMode ? (acceptedQtyMap[it.productId] ?? it.quantity) : it.quantity
+      }));
+
       const res = await PreOrderService.confirm(po.id, {
-        items: po.items.map(it => ({ productId: it.productId, deliveredQty: it.quantity })),
+        items: itemsPayload,
         paymentMethod,
+        keepReturnsInLorry: true,
         confirmedBy: `Lorry ${user.username}`
       });
 
-      showToast('success', `Delivered! Bill ${res.order?.orderNumber || ''} generated.`);
+      if (res.totalRejected > 0 && res.totalDelivered === 0) {
+        showToast('success', `All ${res.totalRejected} items kept in lorry. Use "Unload to Stock" when back at warehouse.`);
+      } else if (res.totalRejected > 0) {
+        showToast('success', `Bill ${res.order?.orderNumber || ''} generated! ${res.totalRejected} returned items kept on lorry.`);
+      } else {
+        showToast('success', `Delivered! Bill ${res.order?.orderNumber || ''} generated.`);
+      }
+
       setSelectedBillId(null);
+      setReturnModeBillId(null);
+      setAcceptedQtyMap({});
       await loadData();
 
       if (res.order?.id) {
@@ -166,6 +215,42 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     }
   };
 
+  const handleOpenUnloadModal = () => {
+    const init: Record<string, number> = {};
+    lorryStocks.forEach(s => {
+      if (s.quantity > 0) init[s.productId] = s.quantity;
+    });
+    setUnloadQtyMap(init);
+    setShowUnloadModal(true);
+  };
+
+  const handleConfirmUnload = async () => {
+    if (!user.lorryId) return;
+    const items = Object.entries(unloadQtyMap)
+      .filter(([, q]) => q > 0)
+      .map(([productId, quantity]) => ({ productId, quantity }));
+
+    if (items.length === 0) {
+      showToast('error', 'Select at least 1 unit to unload to warehouse.');
+      return;
+    }
+
+    try {
+      setUnloadingStock(true);
+      const res = await LorryService.unloadMorningStock(user.lorryId, {
+        items,
+        notes: `Unloaded from Lorry Portal (${user.username})`
+      });
+      showToast('success', res.message || 'Unloaded items back to warehouse stock.');
+      setShowUnloadModal(false);
+      await loadData();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Failed to unload lorry stock.');
+    } finally {
+      setUnloadingStock(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F6FA] flex flex-col">
       {/* Toast Notification */}
@@ -187,28 +272,46 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
       )}
 
       {/* Clean Top App Bar */}
-      <header className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-3">
+      <header className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-2 sticky top-0 z-20">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-white p-1 border border-slate-200 flex items-center justify-center shrink-0">
             <img src="/pepsi-logo.png" alt="Suriya Sri Holdings" className="w-full h-full object-contain" />
           </div>
-          <div>
-            <div className="text-sm font-extrabold text-slate-900 leading-tight">Suriya Sri Holdings</div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700">
-              <Truck className="w-3 h-3" />
-              <span>Lorry: {user.username} ({user.fullName})</span>
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold text-slate-900 leading-tight truncate">Suriya Sri Holdings</div>
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 truncate">
+              <Truck className="w-3 h-3 shrink-0" />
+              <span className="truncate">{user.username} ({user.fullName})</span>
             </div>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Logout</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {user.lorryId && (
+            <button
+              type="button"
+              onClick={handleOpenUnloadModal}
+              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="Unload returned or remaining items back to warehouse stock"
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Unload to Stock</span>
+              {totalUnitsOnLorry > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-200/70 text-amber-950 font-mono text-[10px]">
+                  {totalUnitsOnLorry}
+                </span>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Logout</span>
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -358,10 +461,19 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                 {visibleBills.map(po => {
                   const isDelivered = po.status === 'FULFILLED';
                   const isSelected = selectedBillId === po.id;
-                  const netValue = Math.max(
-                    0,
-                    po.items.reduce((s, i) => s + i.lineTotal, 0) - (po.discountAmount || 0)
-                  );
+                  const isReturnMode = returnModeBillId === po.id;
+
+                  const liveBillTotal = isReturnMode
+                    ? po.items.reduce((s, it) => {
+                        const acc = acceptedQtyMap[it.productId] ?? it.quantity;
+                        const unitNet = it.quantity > 0 ? it.lineTotal / it.quantity : it.unitPrice;
+                        return s + acc * unitNet;
+                      }, 0)
+                    : Math.max(0, po.items.reduce((s, i) => s + i.lineTotal, 0) - (po.discountAmount || 0));
+
+                  const totalReturning = isReturnMode
+                    ? po.items.reduce((s, it) => s + (it.quantity - (acceptedQtyMap[it.productId] ?? it.quantity)), 0)
+                    : 0;
 
                   return (
                     <div
@@ -401,7 +513,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
 
                         <div className="text-right shrink-0">
                           <div className="text-sm font-black font-mono text-slate-900">
-                            {formatMoney(netValue)}
+                            {formatMoney(liveBillTotal)}
                           </div>
                           <div className="text-[11px] font-semibold text-blue-600">
                             {isSelected ? 'Hide Items ▲' : 'Select Bill ▼'}
@@ -417,33 +529,90 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                               <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-400 border-b border-slate-100">
                                 <tr>
                                   <th className="py-2 px-3">Product</th>
-                                  <th className="py-2 px-3 text-center">Qty</th>
+                                  <th className="py-2 px-3 text-center">
+                                    {isReturnMode ? 'Accepted Qty' : 'Qty'}
+                                  </th>
                                   <th className="py-2 px-3 text-right">Total</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {po.items.map(item => (
-                                  <tr key={item.id}>
-                                    <td className="py-2.5 px-3">
-                                      <div className="font-semibold text-slate-900">{item.product?.name}</div>
-                                      <div className="text-[10px] font-mono text-slate-400">{item.product?.sku}</div>
-                                    </td>
-                                    <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
-                                      {item.quantity} {item.product?.unit || ''}
-                                    </td>
-                                    <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                                      {formatMoney(item.lineTotal)}
-                                    </td>
-                                  </tr>
-                                ))}
+                                {po.items.map(item => {
+                                  const accepted = isReturnMode ? (acceptedQtyMap[item.productId] ?? item.quantity) : item.quantity;
+                                  const returnedToLorry = item.quantity - accepted;
+                                  const unitNet = item.quantity > 0 ? item.lineTotal / item.quantity : item.unitPrice;
+
+                                  return (
+                                    <tr key={item.id}>
+                                      <td className="py-2.5 px-3">
+                                        <div className="font-semibold text-slate-900">{item.product?.name}</div>
+                                        <div className="text-[10px] font-mono text-slate-400">
+                                          {item.product?.sku}
+                                          {isReturnMode && returnedToLorry > 0 && (
+                                            <span className="ml-2 text-amber-700 font-bold">
+                                              • To Lorry: +{returnedToLorry}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-3 text-center">
+                                        {isReturnMode ? (
+                                          <div className="inline-flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setAcceptedQtyMap(prev => ({
+                                                  ...prev,
+                                                  [item.productId]: Math.max(0, accepted - 1)
+                                                }))
+                                              }
+                                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-800 cursor-pointer"
+                                            >
+                                              −
+                                            </button>
+                                            <span className="w-9 text-center font-mono font-bold text-slate-900">
+                                              {accepted}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setAcceptedQtyMap(prev => ({
+                                                  ...prev,
+                                                  [item.productId]: Math.min(item.quantity, accepted + 1)
+                                                }))
+                                              }
+                                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-800 cursor-pointer"
+                                            >
+                                              +
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <span className="font-mono font-bold text-slate-900">
+                                            {item.quantity} {item.product?.unit || ''}
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                                        {formatMoney(accepted * unitNet)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
 
+                          {isReturnMode && totalReturning > 0 && (
+                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900 flex items-center gap-2">
+                              <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
+                              <span>
+                                <strong>{totalReturning} returned units</strong> will stay on the lorry until you unload to warehouse stock.
+                              </span>
+                            </div>
+                          )}
+
                           {!isDelivered ? (
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-600">Payment:</span>
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-xs font-bold">
                                   <button
                                     type="button"
@@ -464,6 +633,19 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                                     CREDIT
                                   </button>
                                 </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleReturnMode(po)}
+                                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                                    isReturnMode
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>{isReturnMode ? 'Cancel Returns' : 'Any Returns?'}</span>
+                                </button>
                               </div>
 
                               <button
@@ -474,7 +656,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                               >
                                 <CheckCircle2 className="w-4 h-4" />
                                 <span>
-                                  {submittingId === po.id ? 'Generating Bill...' : 'Delivered — Generate Bill'}
+                                  {submittingId === po.id ? 'Processing...' : 'Delivered — Generate Bill'}
                                 </span>
                               </button>
                             </div>
@@ -501,6 +683,110 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
         )}
       </main>
 
+      {/* UNLOAD LORRY TO WAREHOUSE STOCK MODAL */}
+      {showUnloadModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <ArrowDownToLine className="w-4 h-4 text-amber-600" />
+                  <span>Unload Lorry to Warehouse Stock</span>
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Return remaining or shop-rejected items back to warehouse stock.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUnloadModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 overflow-y-auto flex-1 bg-slate-50/50">
+              {lorryStocks.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No stock currently on this lorry to unload.
+                </div>
+              ) : (
+                lorryStocks.map(st => {
+                  const qty = unloadQtyMap[st.productId] ?? 0;
+                  return (
+                    <div
+                      key={st.id}
+                      className="bg-white border border-slate-200/80 rounded-2xl p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {st.product?.name || 'Product'}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500">
+                          On Lorry: <strong className="text-amber-700">{st.quantity} {st.product?.unit || ''}</strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUnloadQtyMap(prev => ({ ...prev, [st.productId]: Math.max(0, qty - 1) }))
+                          }
+                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-800 cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={st.quantity}
+                          value={qty}
+                          onChange={e => {
+                            const val = Math.max(0, Math.min(st.quantity, parseInt(e.target.value, 10) || 0));
+                            setUnloadQtyMap(prev => ({ ...prev, [st.productId]: val }));
+                          }}
+                          className="w-12 h-7 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-900 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUnloadQtyMap(prev => ({ ...prev, [st.productId]: Math.min(st.quantity, qty + 1) }))
+                          }
+                          className="w-7 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 font-bold text-sm text-amber-900 cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUnloadModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unloadingStock || lorryStocks.length === 0}
+                onClick={handleConfirmUnload}
+                className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" />
+                <span>{unloadingStock ? 'Unloading...' : 'Confirm Unload to Stock'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Step 4: Generated Bill Print / Preview Modal */}
       {generatedOrder && (
         <InvoiceModal
@@ -511,4 +797,3 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     </div>
   );
 };
-
