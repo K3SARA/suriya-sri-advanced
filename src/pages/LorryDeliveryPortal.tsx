@@ -43,7 +43,8 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   // Page 3: Pre-Ordered Bills for Selected Customer
   const [showDelivered, setShowDelivered] = useState<boolean>(false);
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CREDIT'>('CASH');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'PARTIAL' | 'CREDIT'>('CASH');
+  const [partialCashAmount, setPartialCashAmount] = useState<string>('');
   const [returnModeBillId, setReturnModeBillId] = useState<string | null>(null);
   const [acceptedQtyMap, setAcceptedQtyMap] = useState<Record<string, number>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -145,6 +146,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     setAcceptedQtyMap({});
     setShowDelivered(false);
     setPaymentMethod('CASH');
+    setPartialCashAmount('');
   };
 
   const handleToggleReturnMode = (po: PreOrder) => {
@@ -173,6 +175,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
       const res = await PreOrderService.confirm(po.id, {
         items: itemsPayload,
         paymentMethod,
+        cashReceived: paymentMethod === 'PARTIAL' ? (parseFloat(partialCashAmount) || 0) : undefined,
         keepReturnsInLorry: true,
         confirmedBy: `Lorry ${user.username}`
       });
@@ -611,54 +614,89 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                           )}
 
                           {!isDelivered ? (
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-xs font-bold">
+                            <div className="space-y-3 pt-1">
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-xs font-bold">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPaymentMethod('CASH')}
+                                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                                        paymentMethod === 'CASH' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      CASH
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPaymentMethod('PARTIAL')}
+                                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                                        paymentMethod === 'PARTIAL' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      PARTIAL
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPaymentMethod('CREDIT')}
+                                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                                        paymentMethod === 'CREDIT' ? 'bg-amber-600 text-white' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      CREDIT
+                                    </button>
+                                  </div>
+
                                   <button
                                     type="button"
-                                    onClick={() => setPaymentMethod('CASH')}
-                                    className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
-                                      paymentMethod === 'CASH' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                                    onClick={() => handleToggleReturnMode(po)}
+                                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                                      isReturnMode
+                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                                     }`}
                                   >
-                                    CASH
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPaymentMethod('CREDIT')}
-                                    className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
-                                      paymentMethod === 'CREDIT' ? 'bg-amber-600 text-white' : 'text-slate-600'
-                                    }`}
-                                  >
-                                    CREDIT
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>{isReturnMode ? 'Cancel Returns' : 'Any Returns?'}</span>
                                   </button>
                                 </div>
 
                                 <button
                                   type="button"
-                                  onClick={() => handleToggleReturnMode(po)}
-                                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                                    isReturnMode
-                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                  }`}
+                                  disabled={submittingId === po.id}
+                                  onClick={() => handleMarkDelivered(po)}
+                                  className="py-3 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50"
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>{isReturnMode ? 'Cancel Returns' : 'Any Returns?'}</span>
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>
+                                    {submittingId === po.id ? 'Processing...' : 'Delivered — Generate Bill'}
+                                  </span>
                                 </button>
                               </div>
 
-                              <button
-                                type="button"
-                                disabled={submittingId === po.id}
-                                onClick={() => handleMarkDelivered(po)}
-                                className="py-3 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="w-4 h-4" />
-                                <span>
-                                  {submittingId === po.id ? 'Processing...' : 'Delivered — Generate Bill'}
-                                </span>
-                              </button>
+                              {paymentMethod === 'PARTIAL' && (
+                                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2 flex-1">
+                                    <span className="text-xs font-bold text-slate-700 shrink-0">Cash Paid (Rs.):</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={liveBillTotal}
+                                      step="any"
+                                      placeholder="0.00"
+                                      value={partialCashAmount}
+                                      onChange={e => setPartialCashAmount(e.target.value)}
+                                      className="w-32 bg-white border border-blue-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                  </div>
+                                  <div className="text-xs font-semibold text-slate-600">
+                                    Credit Balance:{' '}
+                                    <strong className="font-mono text-amber-700">
+                                      {formatMoney(Math.max(0, liveBillTotal - (parseFloat(partialCashAmount) || 0)))}
+                                    </strong>
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <div className="flex justify-end">
