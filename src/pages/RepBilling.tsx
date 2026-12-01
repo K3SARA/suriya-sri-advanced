@@ -6650,8 +6650,14 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-xs text-slate-900 truncate">{p.name}</div>
                           <div className="text-[10px] font-mono text-slate-500">
-                            {p.sku} &bull; <span className="text-emerald-700 font-semibold">Avail: {avail} {p.unit}</span>
+                            {p.sku} &bull; {formatMoney(p.unitPrice || 0)} &bull;{' '}
+                            <span className="text-emerald-700 font-semibold">Avail: {avail} {p.unit}</span>
                           </div>
+                          {isSelected && (
+                            <div className="text-[11px] font-mono font-bold text-indigo-700 mt-0.5">
+                              Amount: {formatMoney(numQty * (p.unitPrice || 0))}
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
@@ -6719,11 +6725,20 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               {(() => {
                 const picked = Object.entries(preOrderQtyMap).filter(([, q]) => Number(q) > 0);
                 const totalUnits = picked.reduce((s, [, q]) => s + Number(q), 0);
+                const totalBillAmount = picked.reduce((sum, [pid, q]) => {
+                  const prod = products.find(pr => pr.id === pid);
+                  return sum + (Number(q) * (prod?.unitPrice || 0));
+                }, 0);
                 return (
                   <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
-                    <div className="text-xs text-slate-600">
-                      <strong className="text-slate-900">{picked.length}</strong> items &bull;{' '}
-                      <strong className="text-indigo-700 font-mono">{totalUnits}</strong> units
+                    <div>
+                      <div className="text-[11px] text-slate-500">
+                        <strong className="text-slate-900">{picked.length}</strong> items &bull;{' '}
+                        <strong className="text-indigo-700 font-mono">{totalUnits}</strong> units
+                      </div>
+                      <div className="text-sm font-black font-mono text-slate-900">
+                        Total: {formatMoney(totalBillAmount)}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
