@@ -8207,7 +8207,8 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
     // Compute UI summary metadata for each pre-order
     const formatted = preOrders.map(po => {
       const totalItemsCount = po.items.reduce((sum, item) => sum + item.quantity, 0);
-      const totalEstimatedValue = po.items.reduce((sum, item) => sum + item.lineTotal, 0);
+      const itemsSubtotal = po.items.reduce((sum, item) => sum + item.lineTotal, 0);
+      const totalEstimatedValue = Math.max(0, itemsSubtotal - (po.discountAmount || 0));
 
       // Stock availability in central warehouse
       const hasAvailableStock = po.items.length > 0 && po.items.every(item => item.product.currentStock >= item.quantity);
@@ -8297,7 +8298,7 @@ app.get('/api/customers/:id/pre-orders', async (req: Request, res: Response) => 
 // POST create a pre-order (Step 1: Stock-checked booking from RepBilling, BillEntry, or Admin)
 app.post('/api/pre-orders', async (req: Request, res: Response) => {
   try {
-    const { customerId, lorryId, routeId, deliveryDate, userId, source = 'REP', notes, items } = req.body;
+    const { customerId, lorryId, routeId, deliveryDate, userId, source = 'REP', discountPercentage = 0, discountAmount = 0, notes, items } = req.body;
 
     if (!customerId) {
       return res.status(400).json({ error: 'Customer is required to take a pre-order.' });
@@ -8359,7 +8360,11 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
         reservedMap.set(p.id, alreadyReserved + quantity);
 
         const unitPrice = typeof i.unitPrice === 'number' && i.unitPrice >= 0 ? i.unitPrice : (p.unitPrice || 0);
-        const lineTotal = unitPrice * quantity;
+        const gross = unitPrice * quantity;
+        const discPct = Math.max(0, Math.min(100, parseFloat(i.discountPercent || 0) || 0));
+        const rawDiscAmt = parseFloat(i.discountAmount || 0) || 0;
+        const discAmt = rawDiscAmt > 0 ? Math.min(gross, rawDiscAmt) : (discPct > 0 ? (gross * discPct) / 100 : 0);
+        const lineTotal = Math.max(0, gross - discAmt);
 
         return {
           productId: i.productId,
@@ -8367,9 +8372,16 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
           deliveredQty: 0,
           rejectedQty: 0,
           unitPrice,
+          discountPercent: discPct,
+          discountAmount: discAmt,
           lineTotal
         };
       });
+
+      const itemsSubtotal = preOrderItemsData.reduce((s, it) => s + it.lineTotal, 0);
+      const billDiscPct = Math.max(0, Math.min(100, parseFloat(discountPercentage || 0) || 0));
+      const rawBillDiscAmt = parseFloat(discountAmount || 0) || 0;
+      const billDiscAmt = rawBillDiscAmt > 0 ? Math.min(itemsSubtotal, rawBillDiscAmt) : (billDiscPct > 0 ? (itemsSubtotal * billDiscPct) / 100 : 0);
 
       const defaultTomorrow = new Date();
       defaultTomorrow.setDate(defaultTomorrow.getDate() + 1);
@@ -8385,6 +8397,8 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
           userId: userId || null,
           source: source || 'REP',
           status: 'PENDING',
+          discountPercentage: billDiscPct,
+          discountAmount: billDiscAmt,
           notes: notes ? String(notes).trim() : null,
           items: {
             create: preOrderItemsData
@@ -8636,7 +8650,9 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
           : poItem.quantity;
         const deliveredQty = Math.max(0, Math.min(poItem.quantity, rawDelivered));
         const rejectedQty = poItem.quantity - deliveredQty;
-        const lineTotal = deliveredQty * poItem.unitPrice;
+        const unitDisc = poItem.quantity > 0 ? ((poItem.discountAmount || 0) / poItem.quantity) : 0;
+        const itemDiscAmt = unitDisc * deliveredQty;
+        const lineTotal = Math.max(0, (deliveredQty * poItem.unitPrice) - itemDiscAmt);
 
         totalDelivered += deliveredQty;
         totalRejected += rejectedQty;
@@ -8657,8 +8673,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             quantity: deliveredQty,
             freeQuantity: 0,
             unitPrice: poItem.unitPrice,
-            discountPercent: 0,
-            discountAmount: 0,
+            discountPercent: poItem.discountPercent || 0,
+            discountAmount: itemDiscAmt,
             lineTotal
           });
 
@@ -8747,11 +8763,18 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         });
         const orderNumber = `ORD-${dateStr}-${String(countToday + 1).padStart(4, '0')}`;
 
+        const itemsSubtotal = netTotal;
+        const billDiscPct = po.discountPercentage || 0;
+        const billDiscAmt = billDiscPct > 0
+          ? (itemsSubtotal * billDiscPct) / 100
+          : Math.min(itemsSubtotal, po.discountAmount || 0);
+        const finalNetTotal = Math.max(0, itemsSubtotal - billDiscAmt);
+
         const method = String(paymentMethod || 'CASH').toUpperCase();
         const paid = typeof cashReceived === 'number'
-          ? Math.max(0, Math.min(netTotal, cashReceived))
-          : (method === 'CREDIT' ? 0 : netTotal);
-        const balance = Math.max(0, netTotal - paid);
+          ? Math.max(0, Math.min(finalNetTotal, cashReceived))
+          : (method === 'CREDIT' ? 0 : finalNetTotal);
+        const balance = Math.max(0, finalNetTotal - paid);
         const payStatus = balance <= 0 ? 'PAID' : (paid > 0 ? 'PARTIAL' : 'UNPAID');
 
         createdOrder = await tx.order.create({
@@ -8763,8 +8786,10 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             status: 'DELIVERED',
             paymentStatus: payStatus,
             paymentMethod: method,
-            subtotal: netTotal,
-            netTotal,
+            subtotal: itemsSubtotal,
+            discountPercentage: billDiscPct,
+            discountAmount: billDiscAmt,
+            netTotal: finalNetTotal,
             cashReceived: paid,
             paidAmount: paid,
             balanceAmount: balance,

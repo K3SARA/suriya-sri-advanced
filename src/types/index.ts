@@ -291,6 +291,8 @@ export interface PreOrderItem {
   deliveredQty?: number;
   rejectedQty?: number;
   unitPrice: number;
+  discountPercent?: number;
+  discountAmount?: number;
   lineTotal: number;
   createdAt: string;
 }
@@ -308,6 +310,8 @@ export interface PreOrder {
   status: 'PENDING' | 'LOADED' | 'FULFILLED' | 'CANCELLED';
   source: 'REP' | 'OFFICE';
   deliveryDate?: string | null;
+  discountPercentage?: number;
+  discountAmount?: number;
   notes?: string | null;
   fulfilledOrderId?: string | null;
   fulfilledAt?: string | null;

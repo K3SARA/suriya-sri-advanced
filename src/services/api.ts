@@ -856,8 +856,10 @@ export const PreOrderService = {
     deliveryDate?: string;
     userId?: string;
     source?: 'REP' | 'OFFICE';
+    discountPercentage?: number;
+    discountAmount?: number;
     notes?: string;
-    items: { productId: string; quantity: number; unitPrice?: number }[];
+    items: { productId: string; quantity: number; unitPrice?: number; discountPercent?: number; discountAmount?: number }[];
   }) => api.post<PreOrder>('/pre-orders', payload).then(r => r.data),
   loadLorry: (payload: { lorryId: string; preOrderIds: string[]; notes?: string }) =>
     api.post<{ loadingNumber: string; loadingId: string; loadedPreOrdersCount: number; totalUnitsLoaded: number }>('/pre-orders/load-lorry', payload).then(r => r.data),

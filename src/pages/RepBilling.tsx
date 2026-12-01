@@ -225,6 +225,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     return d.toISOString().slice(0, 10);
   });
   const [preOrderStockAvail, setPreOrderStockAvail] = useState<Record<string, number>>({});
+  const [preOrderItemDiscounts, setPreOrderItemDiscounts] = useState<Record<string, { mode: 'PCT' | 'AMT'; value: string }>>({});
+  const [preOrderBillDiscount, setPreOrderBillDiscount] = useState<{ mode: 'PCT' | 'AMT'; value: string }>({ mode: 'PCT', value: '' });
+  const [showPreOrderDiscountModal, setShowPreOrderDiscountModal] = useState<boolean>(false);
   const [preOrderNotes, setPreOrderNotes] = useState<string>('');
   const [submittingPreOrder, setSubmittingPreOrder] = useState<boolean>(false);
 
@@ -1352,11 +1355,31 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     }
     const validItems = Object.entries(preOrderQtyMap)
       .filter(([, qty]) => Number(qty) > 0)
-      .map(([productId, qty]) => ({ productId, quantity: Number(qty) }));
+      .map(([productId, qty]) => {
+        const q = Number(qty);
+        const prod = products.find(pr => pr.id === productId);
+        const unitPrice = prod?.unitPrice || 0;
+        const gross = q * unitPrice;
+        const disc = preOrderItemDiscounts[productId];
+        const discVal = parseFloat(disc?.value || '0') || 0;
+        const discountPercent = disc?.mode === 'PCT' ? Math.max(0, Math.min(100, discVal)) : 0;
+        const discountAmount = disc?.mode === 'AMT'
+          ? Math.max(0, Math.min(gross, discVal))
+          : (discountPercent > 0 ? (gross * discountPercent) / 100 : 0);
+        return { productId, quantity: q, unitPrice, discountPercent, discountAmount };
+      });
     if (validItems.length === 0) {
       setErrorMessage('Please enter a quantity for at least one in-stock product.');
       return;
     }
+
+    const itemsNetSubtotal = validItems.reduce((sum, it) => sum + Math.max(0, (it.quantity * it.unitPrice) - it.discountAmount), 0);
+    const billDiscVal = parseFloat(preOrderBillDiscount.value || '0') || 0;
+    const discountPercentage = preOrderBillDiscount.mode === 'PCT' ? Math.max(0, Math.min(100, billDiscVal)) : 0;
+    const discountAmount = preOrderBillDiscount.mode === 'AMT'
+      ? Math.max(0, Math.min(itemsNetSubtotal, billDiscVal))
+      : (discountPercentage > 0 ? (itemsNetSubtotal * discountPercentage) / 100 : 0);
+
     try {
       setSubmittingPreOrder(true);
       await PreOrderService.create({
@@ -1365,11 +1388,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         deliveryDate: preOrderDeliveryDate || undefined,
         userId: user?.id,
         source: 'REP',
+        discountPercentage,
+        discountAmount,
         notes: preOrderNotes.trim() || undefined,
         items: validItems
       });
       setShowPreOrderModal(false);
+      setShowPreOrderDiscountModal(false);
       setPreOrderQtyMap({});
+      setPreOrderItemDiscounts({});
+      setPreOrderBillDiscount({ mode: 'PCT', value: '' });
       setPreOrderSearch('');
       setPreOrderNotes('');
       setAutoCheckinToast('✓ Pre-order booked! Scheduled for morning lorry load.');
@@ -6725,26 +6753,61 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               {(() => {
                 const picked = Object.entries(preOrderQtyMap).filter(([, q]) => Number(q) > 0);
                 const totalUnits = picked.reduce((s, [, q]) => s + Number(q), 0);
-                const totalBillAmount = picked.reduce((sum, [pid, q]) => {
+                let grossTotal = 0;
+                let itemsAfterDiscount = 0;
+                picked.forEach(([pid, q]) => {
+                  const qty = Number(q);
                   const prod = products.find(pr => pr.id === pid);
-                  return sum + (Number(q) * (prod?.unitPrice || 0));
-                }, 0);
+                  const lineGross = qty * (prod?.unitPrice || 0);
+                  grossTotal += lineGross;
+                  const disc = preOrderItemDiscounts[pid];
+                  const dVal = parseFloat(disc?.value || '0') || 0;
+                  const dAmt = disc?.mode === 'AMT'
+                    ? Math.min(lineGross, Math.max(0, dVal))
+                    : (lineGross * Math.min(100, Math.max(0, dVal))) / 100;
+                  itemsAfterDiscount += Math.max(0, lineGross - dAmt);
+                });
+                const bVal = parseFloat(preOrderBillDiscount.value || '0') || 0;
+                const bAmt = preOrderBillDiscount.mode === 'AMT'
+                  ? Math.min(itemsAfterDiscount, Math.max(0, bVal))
+                  : (itemsAfterDiscount * Math.min(100, Math.max(0, bVal))) / 100;
+                const totalBillAmount = Math.max(0, itemsAfterDiscount - bAmt);
+                const totalDiscountGiven = Math.max(0, grossTotal - totalBillAmount);
+
                 return (
-                  <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
+                  <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-[11px] text-slate-500">
-                        <strong className="text-slate-900">{picked.length}</strong> items &bull;{' '}
-                        <strong className="text-indigo-700 font-mono">{totalUnits}</strong> units
+                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
+                        <span><strong className="text-slate-900">{picked.length}</strong> items</span>
+                        <span>&bull;</span>
+                        <span><strong className="text-indigo-700 font-mono">{totalUnits}</strong> units</span>
+                        {totalDiscountGiven > 0 && (
+                          <span className="text-emerald-700 font-semibold font-mono">
+                            (−{formatMoney(totalDiscountGiven)})
+                          </span>
+                        )}
                       </div>
                       <div className="text-sm font-black font-mono text-slate-900">
                         Total: {formatMoney(totalBillAmount)}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={picked.length === 0}
+                        onClick={() => setShowPreOrderDiscountModal(true)}
+                        className={`px-3 py-2 text-xs font-bold rounded-xl border transition cursor-pointer disabled:opacity-40 ${
+                          totalDiscountGiven > 0
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        % Discount
+                      </button>
                       <button
                         type="button"
                         onClick={() => setShowPreOrderModal(false)}
-                        className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                        className="px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -6753,13 +6816,161 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         disabled={submittingPreOrder || picked.length === 0}
                         className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                       >
-                        {submittingPreOrder ? 'Saving...' : 'Confirm Pre-Order'}
+                        {submittingPreOrder ? 'Saving...' : 'Confirm'}
                       </button>
                     </div>
                   </div>
                 );
               })()}
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ULTRA-CLEAN PRE-ORDER DISCOUNT POPUP (ITEM-WISE & TOTAL BILL) */}
+      {showPreOrderDiscountModal && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Pre-Order Discounts</h3>
+                <p className="text-[11px] text-slate-400">Apply item-wise or total bill discounts (% or Rs.)</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPreOrderDiscountModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
+              {/* Total Bill Discount */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800">Total Bill Discount</span>
+                  <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setPreOrderBillDiscount(prev => ({ ...prev, mode: 'PCT' }))}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer ${preOrderBillDiscount.mode === 'PCT' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreOrderBillDiscount(prev => ({ ...prev, mode: 'AMT' }))}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer ${preOrderBillDiscount.mode === 'AMT' ? 'bg-slate-900 text-white' : 'text-slate-500'}`}
+                    >
+                      Rs.
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder={preOrderBillDiscount.mode === 'PCT' ? 'Enter % (e.g. 5)' : 'Enter amount (e.g. 500)'}
+                  value={preOrderBillDiscount.value}
+                  onChange={e => setPreOrderBillDiscount(prev => ({ ...prev, value: e.target.value }))}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              {/* Item-Wise Discounts */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-slate-700 block">Item-Wise Discounts</span>
+                <div className="space-y-2">
+                  {Object.entries(preOrderQtyMap)
+                    .filter(([, q]) => Number(q) > 0)
+                    .map(([pid, q]) => {
+                      const prod = products.find(pr => pr.id === pid);
+                      if (!prod) return null;
+                      const qty = Number(q);
+                      const gross = qty * (prod.unitPrice || 0);
+                      const disc = preOrderItemDiscounts[pid] || { mode: 'PCT', value: '' };
+                      const dVal = parseFloat(disc.value || '0') || 0;
+                      const dAmt = disc.mode === 'AMT'
+                        ? Math.min(gross, Math.max(0, dVal))
+                        : (gross * Math.min(100, Math.max(0, dVal))) / 100;
+                      const netLine = Math.max(0, gross - dAmt);
+
+                      return (
+                        <div key={pid} className="p-3 rounded-2xl border border-slate-200/80 bg-white space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 truncate">{prod.name}</div>
+                              <div className="text-[10px] font-mono text-slate-400">
+                                {qty} × {formatMoney(prod.unitPrice || 0)} = {formatMoney(gross)}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-xs font-mono font-bold text-indigo-700">{formatMoney(netLine)}</div>
+                              {dAmt > 0 && (
+                                <div className="text-[10px] font-mono text-emerald-600">−{formatMoney(dAmt)}</div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 text-[10px] font-bold shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setPreOrderItemDiscounts(prev => ({ ...prev, [pid]: { mode: 'PCT', value: disc.value } }))}
+                                className={`px-2 py-1 rounded-md cursor-pointer ${disc.mode === 'PCT' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'}`}
+                              >
+                                %
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPreOrderItemDiscounts(prev => ({ ...prev, [pid]: { mode: 'AMT', value: disc.value } }))}
+                                className={`px-2 py-1 rounded-md cursor-pointer ${disc.mode === 'AMT' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'}`}
+                              >
+                                Rs.
+                              </button>
+                            </div>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder={disc.mode === 'PCT' ? '0 %' : '0.00'}
+                              value={disc.value}
+                              onChange={e =>
+                                setPreOrderItemDiscounts(prev => ({
+                                  ...prev,
+                                  [pid]: { mode: disc.mode, value: e.target.value }
+                                }))
+                              }
+                              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreOrderItemDiscounts({});
+                  setPreOrderBillDiscount({ mode: 'PCT', value: '' });
+                }}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
+              >
+                Clear All
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPreOrderDiscountModal(false)}
+                className="px-5 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}

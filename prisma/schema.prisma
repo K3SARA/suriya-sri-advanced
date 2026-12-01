@@ -381,8 +381,10 @@ model PreOrder {
   userId           String?        // Rep or Office user
   status           String         @default("PENDING") // PENDING, LOADED, FULFILLED, CANCELLED
   source           String         @default("REP") // "REP" (Rep Billing) | "OFFICE" (Office Bill Entry)
-  deliveryDate     DateTime?
-  notes            String?
+  deliveryDate       DateTime?
+  discountPercentage Float          @default(0.0)
+  discountAmount     Float          @default(0.0)
+  notes              String?
   fulfilledOrderId String?        // Linked Sales Bill ID once fulfilled
   fulfilledAt      DateTime?
   confirmedAt      DateTime?
@@ -406,8 +408,10 @@ model PreOrderItem {
   quantity     Int      // Pre-ordered quantity
   deliveredQty Int      @default(0) // Confirmed delivered qty in evening
   rejectedQty  Int      @default(0) // Rejected by client & returned to stock
-  unitPrice    Float
-  lineTotal    Float
+  unitPrice       Float
+  discountPercent Float    @default(0.0)
+  discountAmount  Float    @default(0.0)
+  lineTotal       Float
   createdAt    DateTime @default(now())
 
   @@index([preOrderId])
