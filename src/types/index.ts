@@ -792,7 +792,7 @@ export interface User {
   id: string;
   username: string;
   fullName: string;
-  role: 'ADMIN' | 'REP' | 'SUPPLIER';
+  role: 'ADMIN' | 'REP' | 'SUPPLIER' | 'LORRY';
   phone?: string | null;
   lorryId?: string | null;
   supplierId?: string | null;

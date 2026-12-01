@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Lock,
   User as UserIcon,
@@ -10,17 +10,19 @@ import {
   CheckCircle2,
   RefreshCw,
   Wifi,
-  WifiOff
+  WifiOff,
+  Truck
 } from 'lucide-react';
 import {
   AuthService,
+  LorryService,
   getCalculatedApiBaseUrl,
   getCustomServerUrl,
   setCustomServerUrl,
   testServerUrl,
   DEFAULT_MOBILE_SERVER_URL
 } from '../services/api';
-import { User } from '../types';
+import { User, Lorry } from '../types';
 
 interface LoginProps {
   onLoginSuccess: (user: User) => void;
@@ -86,6 +88,23 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lorryMode, setLorryMode] = useState(false);
+  const [lorriesList, setLorriesList] = useState<Lorry[]>([]);
+  const [loadingLorries, setLoadingLorries] = useState(false);
+  const [selectedLorryId, setSelectedLorryId] = useState('');
+
+  useEffect(() => {
+    if (lorryMode && lorriesList.length === 0) {
+      setLoadingLorries(true);
+      LorryService.getAll()
+        .then(data => {
+          setLorriesList(data);
+          if (data.length > 0) setSelectedLorryId(data[0].id);
+        })
+        .catch(() => setErrorMessage('Could not load lorries from server.'))
+        .finally(() => setLoadingLorries(false));
+    }
+  }, [lorryMode]);
   const [showQuickFill, setShowQuickFill] = useState(false);
 
   // Server Settings Modal State
@@ -238,15 +257,16 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         </p>
 
         {/* Portal Quick Selector Tabs */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl mb-5 text-[11px] font-semibold text-slate-600">
+        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl mb-5 text-[10.5px] font-semibold text-slate-600">
           <button
             type="button"
             onClick={() => {
+              setLorryMode(false);
               setUsername('supplier');
               setPassword('supplier123');
             }}
             className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              username === 'supplier' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
+              !lorryMode && username === 'supplier' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
             }`}
           >
             🏢 Supplier
@@ -254,26 +274,40 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           <button
             type="button"
             onClick={() => {
+              setLorryMode(false);
               setUsername('admin');
               setPassword('admin123');
             }}
             className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              username === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
+              !lorryMode && username === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
             }`}
           >
-            🏭 Agency ERP
+            🏭 Agency
           </button>
           <button
             type="button"
             onClick={() => {
+              setLorryMode(false);
               setUsername('navin');
               setPassword('navin123');
             }}
             className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              username === 'navin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
+              !lorryMode && username === 'navin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
             }`}
           >
-            🚚 Sales Rep
+            👤 Rep
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMessage(null);
+              setLorryMode(true);
+            }}
+            className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
+              lorryMode ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
+            }`}
+          >
+            🚚 Lorry
           </button>
         </div>
 
@@ -285,6 +319,56 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           </div>
         )}
 
+        {lorryMode ? (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/70 space-y-2.5">
+              <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-[#0C3B9B]" />
+                <span>Select Your Lorry</span>
+              </label>
+              {loadingLorries ? (
+                <div className="py-3 text-center text-xs text-slate-500">Loading lorries...</div>
+              ) : lorriesList.length === 0 ? (
+                <div className="py-3 text-center text-xs text-slate-500">No lorries found. Add a lorry in Settings first.</div>
+              ) : (
+                <select
+                  value={selectedLorryId}
+                  onChange={e => setSelectedLorryId(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0C3B9B]"
+                >
+                  {lorriesList.map(l => (
+                    <option key={l.id} value={l.id}>
+                      {l.vehicleNumber} — {l.driverName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={loadingLorries || !selectedLorryId}
+              onClick={() => {
+                const chosen = lorriesList.find(l => l.id === selectedLorryId);
+                if (!chosen) return;
+                const lorryUser: User = {
+                  id: `lorry-${chosen.id}`,
+                  username: chosen.vehicleNumber,
+                  fullName: chosen.driverName,
+                  role: 'LORRY',
+                  status: 'ACTIVE',
+                  lorryId: chosen.id,
+                  lorry: chosen
+                };
+                localStorage.setItem('distributor_auth_user', JSON.stringify(lorryUser));
+                onLoginSuccess(lorryUser);
+              }}
+              className="w-full bg-[#0C3B9B] hover:bg-[#082C78] text-white font-bold text-xs tracking-wide py-3 px-8 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-md shadow-[#0C3B9B]/25 border border-[#C59B27]/40 active:scale-[0.98]"
+            >
+              Enter as Lorry
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
           {/* Username */}
           <div className="relative">
@@ -442,6 +526,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </div>
           )}
         </form>
+        )}
       </div>
 
       {/* Business Details in bottom bar */}

@@ -28,6 +28,7 @@ import { HrPayroll } from './pages/HrPayroll';
 import { Login } from './pages/Login';
 import { RepMobilePortal } from './pages/RepMobilePortal';
 import { SupplierPortal } from './pages/SupplierPortal';
+import { LorryDeliveryPortal } from './pages/LorryDeliveryPortal';
 import { BankController } from './pages/BankController';
 import { PreOrders } from './pages/PreOrders';
 import { InvoiceModal } from './components/InvoiceModal';
@@ -100,6 +101,11 @@ export const AppContent: React.FC = () => {
   // 3. Route Sales Rep: Render dedicated Mobile Rep Portal (Separate from desktop)
   if (currentUser.role === 'REP') {
     return <RepMobilePortal user={currentUser} onLogout={handleLogout} />;
+  }
+
+  // 4. Lorry Driver Delivery Portal: Simple 3-step pre-order delivery & bill generation
+  if (currentUser.role === 'LORRY') {
+    return <LorryDeliveryPortal user={currentUser} onLogout={handleLogout} />;
   }
 
   const bottomNavItems = [
