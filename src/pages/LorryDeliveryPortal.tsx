@@ -18,7 +18,7 @@ import {
   ArrowDownToLine,
   X
 } from 'lucide-react';
-import { Customer, PreOrder, Order, User, LorryStock } from '../types';
+import { Customer, PreOrder, Order, User, LorryStock, ReturnableProduct } from '../types';
 import { CustomerService, PreOrderService, OrderService, LorryService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
 import { InvoiceModal } from '../components/InvoiceModal';
@@ -53,6 +53,15 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const [showUnloadModal, setShowUnloadModal] = useState<boolean>(false);
   const [unloadQtyMap, setUnloadQtyMap] = useState<Record<string, number>>({});
   const [unloadingStock, setUnloadingStock] = useState<boolean>(false);
+
+  // Collect Billed-Item Return Modal
+  const [showCollectReturnModal, setShowCollectReturnModal] = useState<boolean>(false);
+  const [returnables, setReturnables] = useState<ReturnableProduct[]>([]);
+  const [loadingReturnables, setLoadingReturnables] = useState<boolean>(false);
+  const [returnSearch, setReturnSearch] = useState<string>('');
+  const [returnQtyMap, setReturnQtyMap] = useState<Record<string, number>>({});
+  const [returnCondMap, setReturnCondMap] = useState<Record<string, 'RESALE' | 'DAMAGE'>>({});
+  const [submittingReturn, setSubmittingReturn] = useState<boolean>(false);
 
   // Page 4: Generated Bill Modal
   const [generatedOrder, setGeneratedOrder] = useState<Order | null>(null);
@@ -254,6 +263,68 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     }
   };
 
+  const handleOpenCollectReturn = async () => {
+    if (!selectedCustomer) return;
+    setReturnSearch('');
+    setReturnQtyMap({});
+    setReturnCondMap({});
+    setShowCollectReturnModal(true);
+    try {
+      setLoadingReturnables(true);
+      const data = await CustomerService.getReturnableProducts(selectedCustomer.id);
+      setReturnables(Array.isArray(data) ? data.filter(r => r.maxReturnableQty > 0) : []);
+    } catch {
+      setReturnables([]);
+      showToast('error', 'Failed to load billed items for this customer.');
+    } finally {
+      setLoadingReturnables(false);
+    }
+  };
+
+  const handleSubmitReturn = async () => {
+    if (!selectedCustomer || !user.lorryId) return;
+    const itemsToReturn = Object.entries(returnQtyMap)
+      .filter(([, q]) => q > 0)
+      .map(([productId, quantity]) => {
+        const meta = returnables.find(r => r.productId === productId);
+        return {
+          productId,
+          quantity,
+          unitPrice: meta?.latestUnitPrice || meta?.product?.unitPrice || 0,
+          returnType: returnCondMap[productId] || 'RESALE',
+          reason: `Collected by Lorry ${user.username}`
+        };
+      });
+
+    if (itemsToReturn.length === 0) {
+      showToast('error', 'Select at least 1 item to return.');
+      return;
+    }
+
+    try {
+      setSubmittingReturn(true);
+      const createdOrder = await LorryService.enterDriverBill(user.lorryId, {
+        customerId: selectedCustomer.id,
+        items: [],
+        returnItems: itemsToReturn,
+        paymentMethod: 'CASH',
+        cashReceived: 0,
+        isExchangeOrder: false,
+        notes: `Lorry Return Collection (${user.username})`
+      });
+      showToast('success', 'Return recorded and credited to customer account.');
+      setShowCollectReturnModal(false);
+      await loadData();
+      if (createdOrder) {
+        setGeneratedOrder(createdOrder);
+      }
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Failed to record return.');
+    } finally {
+      setSubmittingReturn(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F6FA] flex flex-col">
       {/* Toast Notification */}
@@ -418,20 +489,32 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                 <span>Change Customer</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowDelivered(prev => !prev)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  showDelivered
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {showDelivered ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                <span>
-                  {showDelivered ? 'Hide Delivered' : `Show Delivered (${customerBills.delivered.length})`}
-                </span>
-              </button>
+              <div className="flex items-center gap-2">
+                {user.lorryId && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCollectReturn}
+                    className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-xs font-bold text-amber-800 flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Collect Return</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowDelivered(prev => !prev)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                    showDelivered
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {showDelivered ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>
+                    {showDelivered ? 'Hide Delivered' : `Show Delivered (${customerBills.delivered.length})`}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Customer Card */}
@@ -821,6 +904,173 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                 <span>{unloadingStock ? 'Unloading...' : 'Confirm Unload to Stock'}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* COLLECT BILLED-ITEM RETURN MODAL */}
+      {showCollectReturnModal && selectedCustomer && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-amber-600" />
+                  <span>Collect Return &bull; {selectedCustomer.name}</span>
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Pick from items previously billed to this customer.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCollectReturnModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-slate-100">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={returnSearch}
+                  onChange={e => setReturnSearch(e.target.value)}
+                  placeholder="Search billed item..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            <div className="p-4 space-y-2.5 overflow-y-auto flex-1 bg-slate-50/50">
+              {loadingReturnables ? (
+                <div className="py-10 text-center text-xs text-slate-400">Loading billed items...</div>
+              ) : returnables.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No returnable billed items found for this customer.
+                </div>
+              ) : (
+                returnables
+                  .filter(r => {
+                    const q = returnSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (r.product?.name || '').toLowerCase().includes(q) ||
+                      (r.product?.sku || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map(r => {
+                    const qty = returnQtyMap[r.productId] || 0;
+                    const cond = returnCondMap[r.productId] || 'RESALE';
+                    return (
+                      <div
+                        key={r.productId}
+                        className={`p-3 rounded-2xl border transition space-y-2 ${
+                          qty > 0 ? 'bg-amber-50/60 border-amber-300' : 'bg-white border-slate-200/80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-slate-900 truncate">{r.product?.name}</div>
+                            <div className="text-[10px] font-mono text-slate-500">
+                              Max: {r.maxReturnableQty} &bull; {formatMoney(r.latestUnitPrice || 0)}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReturnQtyMap(prev => ({ ...prev, [r.productId]: Math.max(0, qty - 1) }))
+                              }
+                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-800 cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <span className="w-8 text-center font-mono font-bold text-xs text-slate-900">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReturnQtyMap(prev => ({
+                                  ...prev,
+                                  [r.productId]: Math.min(r.maxReturnableQty, qty + 1)
+                                }))
+                              }
+                              className="w-7 h-7 rounded-lg bg-amber-100 hover:bg-amber-200 font-bold text-sm text-amber-900 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        {qty > 0 && (
+                          <div className="flex items-center justify-between pt-1 border-t border-amber-200/60">
+                            <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-[10px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setReturnCondMap(prev => ({ ...prev, [r.productId]: 'RESALE' }))}
+                                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                                  cond === 'RESALE' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                                }`}
+                              >
+                                Good
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReturnCondMap(prev => ({ ...prev, [r.productId]: 'DAMAGE' }))}
+                                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                                  cond === 'DAMAGE' ? 'bg-rose-600 text-white' : 'text-slate-600'
+                                }`}
+                              >
+                                Damaged
+                              </button>
+                            </div>
+                            <span className="text-xs font-mono font-bold text-amber-900">
+                              Credit: {formatMoney(qty * (r.latestUnitPrice || 0))}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            {(() => {
+              const selected = Object.entries(returnQtyMap).filter(([, q]) => q > 0);
+              const totalCredit = selected.reduce((s, [pid, q]) => {
+                const meta = returnables.find(r => r.productId === pid);
+                return s + q * (meta?.latestUnitPrice || 0);
+              }, 0);
+              return (
+                <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-2">
+                  <div className="text-xs text-slate-600">
+                    Credit: <strong className="font-mono text-slate-900">{formatMoney(totalCredit)}</strong>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCollectReturnModal(false)}
+                      className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submittingReturn || selected.length === 0}
+                      onClick={handleSubmitReturn}
+                      className="px-4 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {submittingReturn ? 'Saving...' : 'Record Return'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
