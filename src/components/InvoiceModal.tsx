@@ -752,13 +752,42 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                       {formatMoney(activeOrder.netTotal || 0)}
                     </span>
                   </div>
-                  <div className="border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/50">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block">
-                      PAYMENT
-                    </span>
-                    <span className="text-xs font-extrabold uppercase text-slate-900">
-                      {activeOrder.paymentMethod || 'CASH'}
-                    </span>
+                  {(() => {
+                    const paidAmt = activeOrder.cashReceived ?? (activeOrder as any).paidAmount ?? 0;
+                    const balAmt = (activeOrder as any).balanceAmount !== undefined
+                      ? Number((activeOrder as any).balanceAmount)
+                      : Math.max(0, (activeOrder.netTotal || 0) - paidAmt);
+                    return (
+                      <>
+                        {(paidAmt > 0 || activeOrder.paymentMethod === 'PARTIAL') && (
+                          <div className="flex justify-between items-center text-emerald-700 font-semibold">
+                            <span>Cash Paid</span>
+                            <span className="font-mono font-bold">{formatMoney(paidAmt)}</span>
+                          </div>
+                        )}
+                        {balAmt > 0 && (
+                          <div className="flex justify-between items-center text-rose-700 font-bold">
+                            <span>Balance Due</span>
+                            <span className="font-mono font-bold">{formatMoney(balAmt)}</span>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <div className="border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/50 flex items-center justify-between">
+                    <div>
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block">
+                        PAYMENT
+                      </span>
+                      <span className="text-xs font-extrabold uppercase text-slate-900">
+                        {activeOrder.paymentMethod || 'CASH'}
+                      </span>
+                    </div>
+                    {activeOrder.paymentStatus && (
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
+                        {activeOrder.paymentStatus}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
