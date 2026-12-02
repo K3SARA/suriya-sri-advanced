@@ -218,6 +218,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [showPreOrderModal, setShowPreOrderModal] = useState<boolean>(false);
   const [preOrderQtyMap, setPreOrderQtyMap] = useState<Record<string, number | ''>>({});
   const [preOrderSearch, setPreOrderSearch] = useState<string>('');
+  const [preOrderSizeFilter, setPreOrderSizeFilter] = useState<string>('ALL');
   const [preOrderSelectedOnly, setPreOrderSelectedOnly] = useState<boolean>(false);
   const [preOrderDeliveryDate, setPreOrderDeliveryDate] = useState<string>(() => {
     const d = new Date();
@@ -1335,6 +1336,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
   const handleOpenPreOrderModal = async () => {
     setPreOrderSearch('');
+    setPreOrderSizeFilter('ALL');
     setPreOrderSelectedOnly(false);
     setPreOrderQtyMap({});
     setPreOrderStockError(null);
@@ -6565,48 +6567,75 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       />
 
       {/* TAKE PRE-ORDER MODAL (MOBILE REP PORTAL) */}
-      {showPreOrderModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      {showPreOrderModal && (() => {
+        const extractSize = (name: string, sku?: string): string | null => {
+          const text = `${name || ''} ${sku || ''}`.toUpperCase();
+          const m = text.match(/\b(\d+(?:\.\d+)?)\s*(ML|L|G|KG)\b/);
+          if (!m) return null;
+          return `${m[1]}${m[2].toLowerCase()}`;
+        };
+        const sizeSortValue = (s: string): number => {
+          const m = s.match(/^(\d+(?:\.\d+)?)(ml|l|g|kg)$/);
+          if (!m) return 999999;
+          const n = parseFloat(m[1]);
+          if (m[2] === 'l' || m[2] === 'kg') return n * 1000;
+          return n;
+        };
+        const inStockProducts = products.filter(p => (preOrderStockAvail[p.id] || 0) > 0);
+        const availableSizes = Array.from(
+          new Set(
+            inStockProducts
+              .map(p => extractSize(p.name, p.sku))
+              .filter((s): s is string => Boolean(s))
+          )
+        ).sort((a, b) => sizeSortValue(a) - sizeSortValue(b));
+
+        return (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden animate-scaleUp">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-indigo-600" />
-                  <span>Pre-Order: {selectedCustomer?.name || 'Customer'}</span>
-                </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Book out-of-stock items for next route visit.
-                </p>
+            <div className="px-4 py-3.5 border-b border-slate-100 bg-gradient-to-r from-indigo-50/70 via-white to-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                    Pre-Order: {selectedCustomer?.name || 'Customer'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Book in-stock warehouse items for next route visit.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPreOrderModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-xl"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreatePreOrder} className="flex flex-col max-h-[82vh]">
-              <div className="p-4 space-y-3 border-b border-slate-100">
+            <form onSubmit={handleCreatePreOrder} className="flex flex-col max-h-[84vh]">
+              <div className="p-3.5 space-y-2.5 border-b border-slate-100 bg-white">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Delivery Date</label>
+                    <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Delivery Date</label>
                     <input
                       type="date"
                       value={preOrderDeliveryDate}
                       onChange={e => setPreOrderDeliveryDate(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Remarks (Optional)</label>
+                    <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Remarks (Optional)</label>
                     <input
                       type="text"
                       value={preOrderNotes}
                       onChange={e => setPreOrderNotes(e.target.value)}
                       placeholder="e.g. Morning delivery"
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                 </div>
@@ -6640,7 +6669,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         onClick={() => setPreOrderSelectedOnly(prev => !prev)}
                         className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer shrink-0 ${
                           preOrderSelectedOnly
-                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
@@ -6649,10 +6678,41 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     );
                   })()}
                 </div>
+
+                {/* Size Filter Pills */}
+                {availableSizes.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => setPreOrderSizeFilter('ALL')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+                        preOrderSizeFilter === 'ALL'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      All Sizes
+                    </button>
+                    {availableSizes.map(size => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setPreOrderSizeFilter(prev => (prev === size ? 'ALL' : size))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+                          preOrderSizeFilter === size
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Scrollable Search & Tap Product List */}
-              <div className="p-3 space-y-2 overflow-y-auto flex-1 bg-slate-50/50">
+              <div className="p-3 space-y-2 overflow-y-auto flex-1 bg-slate-50/60">
                 {preOrderStockLoading ? (
                   <div className="py-10 text-center text-xs text-slate-400">
                     Checking live warehouse stock...
@@ -6663,10 +6723,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                 ) : (() => {
                   const q = preOrderSearch.trim().toLowerCase();
-                  const list = products
-                    .filter(p => (preOrderStockAvail[p.id] || 0) > 0)
+                  const list = inStockProducts
                     .filter(p => {
                       if (preOrderSelectedOnly && !(Number(preOrderQtyMap[p.id]) > 0)) return false;
+                      if (preOrderSizeFilter !== 'ALL' && extractSize(p.name, p.sku) !== preOrderSizeFilter) return false;
                       if (!q) return true;
                       return p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q);
                     });
@@ -6792,8 +6852,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 const totalDiscountGiven = Math.max(0, grossTotal - totalBillAmount);
 
                 return (
-                  <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between gap-2">
-                    <div>
+                  <div className="px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                         <span><strong className="text-slate-900">{picked.length}</strong> items</span>
                         <span>&bull;</span>
@@ -6804,17 +6864,17 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-sm font-black font-mono text-slate-900">
+                      <div className="text-sm font-black font-mono text-slate-900 whitespace-nowrap">
                         Total: {formatMoney(totalBillAmount)}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         disabled={picked.length === 0}
                         title={picked.length === 0 ? 'Pick at least 1 item before applying discounts' : undefined}
                         onClick={() => setShowPreOrderDiscountModal(true)}
-                        className={`px-3 py-2 text-xs font-bold rounded-xl border transition cursor-pointer disabled:opacity-40 ${
+                        className={`px-3 py-2 text-xs font-bold rounded-xl border transition cursor-pointer disabled:opacity-40 shrink-0 ${
                           totalDiscountGiven > 0
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -6825,7 +6885,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowPreOrderModal(false)}
-                        className="px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                        className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200/70 rounded-xl transition cursor-pointer shrink-0"
                       >
                         Cancel
                       </button>
@@ -6833,9 +6893,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         type="submit"
                         disabled={submittingPreOrder || picked.length === 0}
                         title={picked.length === 0 ? 'Enter quantity for at least 1 in-stock product' : (submittingPreOrder ? 'Saving pre-order...' : undefined)}
-                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                        className="flex-1 py-2 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                       >
-                        {submittingPreOrder ? 'Saving...' : 'Confirm'}
+                        {submittingPreOrder ? 'Saving...' : 'Confirm Pre-Order'}
                       </button>
                     </div>
                   </div>
@@ -6844,7 +6904,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ULTRA-CLEAN PRE-ORDER DISCOUNT POPUP (ITEM-WISE & TOTAL BILL) */}
       {showPreOrderDiscountModal && (
