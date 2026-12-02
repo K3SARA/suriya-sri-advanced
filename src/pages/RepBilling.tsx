@@ -6570,7 +6570,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       {showPreOrderModal && (() => {
         const extractSize = (name: string, sku?: string): string | null => {
           const text = `${name || ''} ${sku || ''}`.toUpperCase();
-          const m = text.match(/\b(\d+(?:\.\d+)?)\s*(ML|L|G|KG)\b/);
+          const m = text.match(/(\d+(?:\.\d+)?)\s*(ML|L|G|KG)\b/);
           if (!m) return null;
           return `${m[1]}${m[2].toLowerCase()}`;
         };
@@ -6582,13 +6582,17 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           return n;
         };
         const inStockProducts = products.filter(p => (preOrderStockAvail[p.id] || 0) > 0);
-        const availableSizes = Array.from(
+        const sizeSource = inStockProducts.length > 0 ? inStockProducts : products;
+        const extractedSizes = Array.from(
           new Set(
-            inStockProducts
+            sizeSource
               .map(p => extractSize(p.name, p.sku))
               .filter((s): s is string => Boolean(s))
           )
         ).sort((a, b) => sizeSortValue(a) - sizeSortValue(b));
+        const availableSizes = extractedSizes.length > 0
+          ? extractedSizes
+          : ['200ml', '250ml', '400ml', '500ml', '1000ml', '1500ml', '2000ml'];
 
         return (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
@@ -6617,7 +6621,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             </div>
 
             <form onSubmit={handleCreatePreOrder} className="flex flex-col max-h-[84vh]">
-              <div className="p-3.5 space-y-2.5 border-b border-slate-100 bg-white">
+              <div className="p-3.5 space-y-2.5 border-b border-slate-100 bg-white shrink-0">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Delivery Date</label>
@@ -6680,39 +6684,37 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
 
                 {/* Size Filter Pills */}
-                {availableSizes.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setPreOrderSizeFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+                      preOrderSizeFilter === 'ALL'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    All Sizes
+                  </button>
+                  {availableSizes.map(size => (
                     <button
+                      key={size}
                       type="button"
-                      onClick={() => setPreOrderSizeFilter('ALL')}
+                      onClick={() => setPreOrderSizeFilter(prev => (prev === size ? 'ALL' : size))}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
-                        preOrderSizeFilter === 'ALL'
+                        preOrderSizeFilter === size
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      All Sizes
+                      {size}
                     </button>
-                    {availableSizes.map(size => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setPreOrderSizeFilter(prev => (prev === size ? 'ALL' : size))}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
-                          preOrderSizeFilter === size
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {size}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
 
               {/* Scrollable Search & Tap Product List */}
-              <div className="p-3 space-y-2 overflow-y-auto flex-1 bg-slate-50/60">
+              <div className="p-3 space-y-2 overflow-y-auto flex-1 min-h-0 bg-slate-50/60">
                 {preOrderStockLoading ? (
                   <div className="py-10 text-center text-xs text-slate-400">
                     Checking live warehouse stock...
@@ -6852,7 +6854,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 const totalDiscountGiven = Math.max(0, grossTotal - totalBillAmount);
 
                 return (
-                  <div className="px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5">
+                  <div className="px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                         <span><strong className="text-slate-900">{picked.length}</strong> items</span>
