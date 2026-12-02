@@ -380,6 +380,99 @@ export const PreOrders: React.FC = () => {
     }, 250);
   };
 
+  const handlePrintItemSummary = () => {
+    if (itemWiseSummary.length === 0) return;
+    const printWin = window.open('', '_blank', 'width=900,height=720');
+    if (!printWin) return;
+
+    const selectedRouteName =
+      routeFilter === 'ALL'
+        ? 'All Routes'
+        : routes.find(r => r.id === routeFilter)?.name || 'Filtered Route';
+    const totalQtySum = itemWiseSummary.reduce((s, r) => s + r.totalQty, 0);
+    const totalValueSum = itemWiseSummary.reduce((s, r) => s + r.totalValue, 0);
+
+    const rowsHtml = itemWiseSummary
+      .map(
+        (row, idx) => `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td>
+          <strong>${row.name}</strong>
+          <div style="font-size:10px;color:#666;font-family:monospace;">${row.sku || ''}</div>
+        </td>
+        <td style="text-align:center;">${row.orderCount}</td>
+        <td style="text-align:center;font-family:monospace;font-weight:700;">${row.totalQty} ${row.unit}</td>
+        <td style="text-align:center;font-family:monospace;color:#047857;">${row.avail} ${row.unit}</td>
+        <td style="text-align:right;font-family:monospace;font-weight:700;">${formatMoney(row.totalValue)}</td>
+      </tr>`
+      )
+      .join('');
+
+    printWin.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Pre-Order By Item Summary</title>
+          <style>
+            @page { size: A4 portrait; margin: 12mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12px; margin: 0; }
+            .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 12px; }
+            .title { font-size: 18px; font-weight: 800; letter-spacing: 0.4px; }
+            .sub { font-size: 11px; color: #555; margin-top: 2px; }
+            .meta { text-align: right; font-size: 11px; color: #444; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+            th, td { border: 1px solid #d1d5db; padding: 7px 8px; }
+            th { background: #f3f4f6; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.4px; color: #374151; }
+            tfoot td { background: #f9fafb; font-weight: 800; border-top: 2px solid #111; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div>
+              <div class="title">SURIYA SRI HOLDINGS Pvt Ltd</div>
+              <div class="sub">Pending Pre-Orders — By Item Summary</div>
+            </div>
+            <div class="meta">
+              <div><strong>Route:</strong> ${selectedRouteName}</div>
+              ${dateTimeFrom || dateTimeTo
+                ? `<div><strong>Period:</strong> ${dateTimeFrom ? new Date(dateTimeFrom).toLocaleString() : 'Start'} – ${dateTimeTo ? new Date(dateTimeTo).toLocaleString() : 'Now'}</div>`
+                : ''}
+              ${searchQuery.trim() ? `<div><strong>Search:</strong> ${searchQuery.trim().replace(/</g, '&lt;')}</div>` : ''}
+              <div><strong>Printed:</strong> ${new Date().toLocaleString()}</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;text-align:center;">#</th>
+                <th style="text-align:left;">Product</th>
+                <th style="text-align:center;">Orders</th>
+                <th style="text-align:center;">Pre-Ordered Qty</th>
+                <th style="text-align:center;">Remaining Free Stock</th>
+                <th style="text-align:right;">Est. Value</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="3" style="text-align:right;">TOTAL (${itemWiseSummary.length} items)</td>
+                <td style="text-align:center;font-family:monospace;">${totalQtySum} units</td>
+                <td></td>
+                <td style="text-align:right;font-family:monospace;">${formatMoney(totalValueSum)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
+  };
+
   const handlePrintPreOrderA4 = (po: PreOrder) => {
     const printWin = window.open('', '_blank', 'width=850,height=1050');
     if (!printWin) return;
@@ -814,6 +907,17 @@ export const PreOrders: React.FC = () => {
                   className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                 />
               </div>
+              {viewMode === 'ITEMS' && itemWiseSummary.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePrintItemSummary}
+                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                  title="Print By Item summary table"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+              )}
               {pendingOrders.length > 0 && (
                 <button
                   type="button"
