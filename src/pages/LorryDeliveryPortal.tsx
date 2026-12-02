@@ -16,12 +16,15 @@ import {
   AlertCircle,
   RotateCcw,
   ArrowDownToLine,
-  X
+  X,
+  Wallet
 } from 'lucide-react';
-import { Customer, PreOrder, Order, User, LorryStock, ReturnableProduct } from '../types';
+import { Customer, PreOrder, Order, User, LorryStock, ReturnableProduct, CustomerPayment } from '../types';
 import { CustomerService, PreOrderService, OrderService, LorryService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
 import { InvoiceModal } from '../components/InvoiceModal';
+import { CustomerPaymentModal } from '../components/CustomerPaymentModal';
+import { CustomerReceiptModal } from '../components/CustomerReceiptModal';
 
 interface LorryDeliveryPortalProps {
   user: User;
@@ -63,6 +66,10 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const [returnCondMap, setReturnCondMap] = useState<Record<string, 'RESALE' | 'DAMAGE'>>({});
   const [submittingReturn, setSubmittingReturn] = useState<boolean>(false);
 
+  // Collect Outstanding Payment Modal
+  const [showPaymentModal, setShowPaymentModal] = useState<boolean>(false);
+  const [receiptPayment, setReceiptPayment] = useState<CustomerPayment | null>(null);
+
   // Page 4: Generated Bill Modal
   const [generatedOrder, setGeneratedOrder] = useState<Order | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -81,6 +88,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
         user.lorryId ? LorryService.getById(user.lorryId).catch(() => null) : Promise.resolve(null)
       ]);
       setCustomers(custs);
+      setSelectedCustomer(prev => (prev ? custs.find(c => c.id === prev.id) || prev : null));
       setPreOrders(pos);
       const activeStocks = (lorryData?.lorryStocks || []).filter((s: LorryStock) => s.quantity > 0);
       setLorryStocks(activeStocks);
@@ -460,7 +468,12 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                        {(cust.outstandingBalance || 0) > 0 && (
+                          <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-[11px] font-mono font-bold">
+                            Due: {formatMoney(cust.outstandingBalance || 0)}
+                          </span>
+                        )}
                         {pendingCount > 0 && (
                           <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px] font-bold">
                             {pendingCount} Pre-Order{pendingCount > 1 ? 's' : ''}
@@ -517,17 +530,41 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
               </div>
             </div>
 
-            {/* Customer Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <div>
+            {/* Customer Card with Outstanding Balance & Collect Payment */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold text-slate-900">{selectedCustomer.name}</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {selectedCustomer.deliveryAddress || selectedCustomer.city}
-                    {selectedCustomer.phone && selectedCustomer.phone !== '-' ? ` • ${selectedCustomer.phone}` : ''}
-                  </p>
+                  <span className="text-xs font-mono font-bold text-slate-400">{selectedCustomer.code}</span>
                 </div>
-                <span className="text-xs font-mono font-bold text-slate-400">{selectedCustomer.code}</span>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedCustomer.deliveryAddress || selectedCustomer.city}
+                  {selectedCustomer.phone && selectedCustomer.phone !== '-' ? ` • ${selectedCustomer.phone}` : ''}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className={`px-3 py-1.5 rounded-xl border text-xs ${
+                  (selectedCustomer.outstandingBalance || 0) > 0
+                    ? 'bg-amber-50 border-amber-200/80 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200/80 text-emerald-800'
+                }`}>
+                  <span className="text-[10px] font-bold uppercase block opacity-75">Outstanding</span>
+                  <span className="font-mono font-black text-sm">
+                    {formatMoney(selectedCustomer.outstandingBalance || 0)}
+                  </span>
+                </div>
+
+                {(selectedCustomer.outstandingBalance || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(true)}
+                    className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Collect</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1082,6 +1119,27 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
           onClose={() => setGeneratedOrder(null)}
         />
       )}
+
+      {/* Collect Outstanding Payment Modal */}
+      <CustomerPaymentModal
+        isOpen={showPaymentModal}
+        customer={selectedCustomer}
+        onClose={() => setShowPaymentModal(false)}
+        onPaymentRecorded={async (payment) => {
+          setShowPaymentModal(false);
+          showToast('success', `Collected ${formatMoney(payment.amount)} (${payment.receiptNumber}).`);
+          setReceiptPayment(payment);
+          await loadData();
+        }}
+      />
+
+      {/* Payment Collection Receipt Modal */}
+      <CustomerReceiptModal
+        isOpen={!!receiptPayment}
+        payment={receiptPayment}
+        customer={selectedCustomer}
+        onClose={() => setReceiptPayment(null)}
+      />
     </div>
   );
 };
