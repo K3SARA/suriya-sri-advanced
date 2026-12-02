@@ -863,7 +863,7 @@ export const PreOrderService = {
   }) => api.post<PreOrder>('/pre-orders', payload).then(r => r.data),
   loadLorry: (payload: { lorryId: string; preOrderIds: string[]; notes?: string }) =>
     api.post<{ loadingNumber: string; loadingId: string; loadedPreOrdersCount: number; totalUnitsLoaded: number }>('/pre-orders/load-lorry', payload).then(r => r.data),
-  confirm: (id: string, payload: { items: { productId: string; deliveredQty: number }[]; paymentMethod?: 'CASH' | 'CREDIT' | 'PARTIAL'; cashReceived?: number; keepReturnsInLorry?: boolean; confirmedBy?: string; notes?: string }) =>
+  confirm: (id: string, payload: { items: { productId: string; deliveredQty: number }[]; paymentMethod?: 'CASH' | 'CREDIT' | 'PARTIAL'; cashReceived?: number; keepReturnsInLorry?: boolean; confirmedBy?: string; notes?: string; lorryId?: string }) =>
     api.post<{ preOrder: PreOrder; order?: any; totalDelivered: number; totalRejected: number }>(`/pre-orders/${id}/confirm`, payload).then(r => r.data),
   fulfill: (id: string, payload?: { orderId?: string }) =>
     api.post<PreOrder>(`/pre-orders/${id}/fulfill`, payload).then(r => r.data),

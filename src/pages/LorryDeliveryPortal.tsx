@@ -113,6 +113,14 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
     [lorryStocks]
   );
 
+  const lorryStockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    lorryStocks.forEach(st => {
+      map.set(st.productId, (map.get(st.productId) || 0) + (st.quantity || 0));
+    });
+    return map;
+  }, [lorryStocks]);
+
   // Count active (not yet delivered) pre-orders per customer
   const activeCountByCustomer = useMemo(() => {
     const map = new Map<string, number>();
@@ -205,7 +213,8 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
         paymentMethod,
         cashReceived: paymentMethod === 'PARTIAL' ? (parseFloat(partialCashAmount) || 0) : undefined,
         keepReturnsInLorry: true,
-        confirmedBy: `Lorry ${user.username}`
+        confirmedBy: `Lorry ${user.username}`,
+        lorryId: user.lorryId || undefined
       });
 
       if (res.totalRejected > 0 && res.totalDelivered === 0) {
@@ -691,13 +700,18 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                                   const accepted = isReturnMode ? (acceptedQtyMap[item.productId] ?? item.quantity) : item.quantity;
                                   const returnedToLorry = item.quantity - accepted;
                                   const unitNet = item.quantity > 0 ? item.lineTotal / item.quantity : item.unitPrice;
+                                  const inLorry = lorryStockMap.get(item.productId) || 0;
+                                  const isShortOnLorry = accepted > 0 && inLorry < accepted;
 
                                   return (
-                                    <tr key={item.id}>
+                                    <tr key={item.id} className={isShortOnLorry ? 'bg-rose-50/70' : undefined}>
                                       <td className="py-2.5 px-3">
                                         <div className="font-semibold text-slate-900">{item.product?.name}</div>
                                         <div className="text-[10px] font-mono text-slate-500">
                                           {item.product?.sku}
+                                          <span className={`ml-2 font-bold ${isShortOnLorry ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                            • Lorry: {inLorry}
+                                          </span>
                                           {isReturnMode && returnedToLorry > 0 && (
                                             <span className="ml-2 text-amber-700 font-bold">
                                               • To Lorry: +{returnedToLorry}
@@ -809,17 +823,40 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                                   </button>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={submittingId === po.id}
-                                  onClick={() => handleMarkDelivered(po)}
-                                  className="py-3 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50"
-                                >
-                                  <CheckCircle2 className="w-4 h-4" />
-                                  <span>
-                                    {submittingId === po.id ? 'Processing...' : 'Delivered — Generate Bill'}
-                                  </span>
-                                </button>
+                                {(() => {
+                                  const notLoaded = po.status !== 'LOADED';
+                                  const shortageList = po.items.filter(it => {
+                                    const acc = isReturnMode ? (acceptedQtyMap[it.productId] ?? it.quantity) : it.quantity;
+                                    return acc > 0 && (lorryStockMap.get(it.productId) || 0) < acc;
+                                  });
+                                  const blockReason = notLoaded
+                                    ? 'Pre-order has not been loaded onto the lorry yet.'
+                                    : shortageList.length > 0
+                                    ? `Insufficient lorry stock for: ${shortageList.map(s => `${s.product?.name} (in lorry: ${lorryStockMap.get(s.productId) || 0})`).join(', ')}`
+                                    : undefined;
+
+                                  return (
+                                    <div className="flex flex-col items-stretch sm:items-end gap-1.5">
+                                      {blockReason && (
+                                        <div className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold">
+                                          {blockReason}
+                                        </div>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={submittingId === po.id || !!blockReason}
+                                        title={blockReason}
+                                        onClick={() => handleMarkDelivered(po)}
+                                        className="py-3 px-6 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                      >
+                                        <CheckCircle2 className="w-4 h-4" />
+                                        <span>
+                                          {submittingId === po.id ? 'Processing...' : 'Delivered — Generate Bill'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {paymentMethod === 'PARTIAL' && (

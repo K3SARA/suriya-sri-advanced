@@ -8635,7 +8635,7 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
 app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false } = req.body;
+    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false, lorryId } = req.body;
 
     const result = await prisma.$transaction(async (tx) => {
       const po = await tx.preOrder.findUnique({
@@ -8712,19 +8712,24 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             lineTotal
           });
 
-          // Deduct delivered qty from LorryStock and record soldQty on LorryLoadingItem
-          if (po.lorryId) {
-            const lorryStock = await tx.lorryStock.findUnique({
-              where: { lorryId_productId: { lorryId: po.lorryId, productId: poItem.productId } }
-            });
-            if (lorryStock && lorryStock.quantity > 0) {
-              const dec = Math.min(lorryStock.quantity, deliveredQty);
-              await tx.lorryStock.update({
-                where: { id: lorryStock.id },
-                data: { quantity: { decrement: dec } }
-              });
-            }
+          // Validate and deduct delivered qty from LorryStock
+          const effectiveLorryId = po.lorryId || lorryId;
+          if (!effectiveLorryId) {
+            throw new Error(`Cannot deliver ${poItem.product.name}: this pre-order has not been loaded onto a lorry yet.`);
           }
+          const lorryStock = await tx.lorryStock.findUnique({
+            where: { lorryId_productId: { lorryId: effectiveLorryId, productId: poItem.productId } }
+          });
+          const availInLorry = lorryStock?.quantity || 0;
+          if (availInLorry < deliveredQty) {
+            throw new Error(
+              `Insufficient lorry stock for ${poItem.product.name} (in lorry: ${availInLorry}, trying to deliver: ${deliveredQty}).`
+            );
+          }
+          await tx.lorryStock.update({
+            where: { id: lorryStock!.id },
+            data: { quantity: { decrement: deliveredQty } }
+          });
           if (po.loadingId) {
             const loadingItem = await tx.lorryLoadingItem.findFirst({
               where: { loadingId: po.loadingId, productId: poItem.productId }
