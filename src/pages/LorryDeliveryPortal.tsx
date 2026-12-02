@@ -18,7 +18,8 @@ import {
   ArrowDownToLine,
   X,
   Wallet,
-  Package
+  Package,
+  Menu
 } from 'lucide-react';
 import { Customer, PreOrder, Order, User, LorryStock, ReturnableProduct, CustomerPayment } from '../types';
 import { CustomerService, PreOrderService, OrderService, LorryService } from '../services/api';
@@ -26,6 +27,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import { InvoiceModal } from '../components/InvoiceModal';
 import { CustomerPaymentModal } from '../components/CustomerPaymentModal';
 import { CustomerReceiptModal } from '../components/CustomerReceiptModal';
+import { FontSizeInlineStepper } from '../components/FontSizeControl';
 
 interface LorryDeliveryPortalProps {
   user: User;
@@ -52,6 +54,9 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const [returnModeBillId, setReturnModeBillId] = useState<string | null>(null);
   const [acceptedQtyMap, setAcceptedQtyMap] = useState<Record<string, number>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  // Header Hamburger Menu
+  const [showMenu, setShowMenu] = useState<boolean>(false);
 
   // View Current Lorry Stock Modal
   const [showLorryStockModal, setShowLorryStockModal] = useState<boolean>(false);
@@ -422,14 +427,46 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
               )}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Logout</span>
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowMenu(prev => !prev)}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition cursor-pointer"
+              title="Menu"
+              aria-label="Menu"
+            >
+              {showMenu ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            {showMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setShowMenu(false)}
+                />
+                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-3 space-y-3 z-40">
+                  <div className="px-1 pb-2 border-b border-slate-100">
+                    <div className="text-xs font-bold text-slate-900 truncate">{user.fullName}</div>
+                    <div className="text-[11px] font-mono text-slate-500 truncate">{user.username}</div>
+                  </div>
+
+                  <FontSizeInlineStepper />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onLogout();
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Exit</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
