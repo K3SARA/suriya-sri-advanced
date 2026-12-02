@@ -623,7 +623,15 @@ export const PreOrders: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setShowCreateModal(true)}
+          onClick={async () => {
+            setShowCreateModal(true);
+            try {
+              const avail = await PreOrderService.getStockAvailability();
+              setStockAvail(avail);
+            } catch {
+              // keep existing
+            }
+          }}
           className="px-4 py-2.5 bg-slate-900 hover:bg-black active:scale-95 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm transition-all cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />

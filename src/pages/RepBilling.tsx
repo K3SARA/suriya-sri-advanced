@@ -225,6 +225,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     return d.toISOString().slice(0, 10);
   });
   const [preOrderStockAvail, setPreOrderStockAvail] = useState<Record<string, number>>({});
+  const [preOrderStockLoading, setPreOrderStockLoading] = useState<boolean>(false);
+  const [preOrderStockError, setPreOrderStockError] = useState<string | null>(null);
   const [preOrderItemDiscounts, setPreOrderItemDiscounts] = useState<Record<string, { mode: 'PCT' | 'AMT'; value: string }>>({});
   const [preOrderBillDiscount, setPreOrderBillDiscount] = useState<{ mode: 'PCT' | 'AMT'; value: string }>({ mode: 'PCT', value: '' });
   const [showPreOrderDiscountModal, setShowPreOrderDiscountModal] = useState<boolean>(false);
@@ -1334,6 +1336,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const handleOpenPreOrderModal = async () => {
     setPreOrderSearch('');
     setPreOrderSelectedOnly(false);
+    setPreOrderQtyMap({});
+    setPreOrderStockError(null);
+    setPreOrderStockLoading(true);
     setShowPreOrderModal(true);
     try {
       const avail = await PreOrderService.getStockAvailability();
@@ -1343,7 +1348,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       });
       setPreOrderStockAvail(map);
     } catch {
-      // Fallback to product currentStock
+      setPreOrderStockAvail({});
+      setPreOrderStockError('Unable to verify live warehouse stock. Please connect to the server before taking pre-orders.');
+    } finally {
+      setPreOrderStockLoading(false);
     }
   };
 
@@ -6645,10 +6653,18 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
               {/* Scrollable Search & Tap Product List */}
               <div className="p-3 space-y-2 overflow-y-auto flex-1 bg-slate-50/50">
-                {(() => {
+                {preOrderStockLoading ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    Checking live warehouse stock...
+                  </div>
+                ) : preOrderStockError ? (
+                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 text-center">
+                    {preOrderStockError}
+                  </div>
+                ) : (() => {
                   const q = preOrderSearch.trim().toLowerCase();
                   const list = products
-                    .filter(p => (preOrderStockAvail[p.id] ?? p.currentStock ?? 0) > 0)
+                    .filter(p => (preOrderStockAvail[p.id] || 0) > 0)
                     .filter(p => {
                       if (preOrderSelectedOnly && !(Number(preOrderQtyMap[p.id]) > 0)) return false;
                       if (!q) return true;
@@ -6658,13 +6674,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   if (list.length === 0) {
                     return (
                       <div className="py-10 text-center text-xs text-slate-400">
-                        {preOrderSelectedOnly ? 'No items picked yet.' : 'No matching in-stock products found.'}
+                        {preOrderSelectedOnly ? 'No items picked yet.' : 'No in-stock products available for pre-order.'}
                       </div>
                     );
                   }
 
                   return list.slice(0, 80).map(p => {
-                    const avail = preOrderStockAvail[p.id] ?? p.currentStock ?? 0;
+                    const avail = preOrderStockAvail[p.id] || 0;
                     const rawQty = preOrderQtyMap[p.id];
                     const numQty = Number(rawQty) || 0;
                     const isSelected = numQty > 0;

@@ -4552,15 +4552,34 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
       });
       const loadingNumber = `LOAD-${todayStr}-${(countToday + 1).toString().padStart(3, '0')}`;
 
-      // Check warehouse stock availability
+      // Check warehouse stock availability (respecting stock reserved for PENDING pre-orders)
+      const loadProductIds = items.map((i: any) => i.productId).filter(Boolean);
+      const pendingReservations = await tx.preOrderItem.findMany({
+        where: {
+          productId: { in: loadProductIds },
+          preOrder: { status: 'PENDING' }
+        },
+        select: { productId: true, quantity: true }
+      });
+      const reservedByPreOrder = new Map<string, number>();
+      for (const pr of pendingReservations) {
+        reservedByPreOrder.set(pr.productId, (reservedByPreOrder.get(pr.productId) || 0) + pr.quantity);
+      }
+
       for (const item of items) {
         const qty = parseInt(item.quantity, 10) || 0;
         const freeQty = parseInt(item.freeQuantity, 10) || 0;
         if (qty <= 0 && freeQty <= 0) continue;
 
         const product = await tx.product.findUniqueOrThrow({ where: { id: item.productId } });
-        if (qty > 0 && product.currentStock < qty) {
-          throw new Error(`Insufficient warehouse regular stock for "${product.name}". Available: ${product.currentStock} ${product.unit}, requested: ${qty}`);
+        const reservedQty = reservedByPreOrder.get(item.productId) || 0;
+        const unreservedStock = Math.max(0, product.currentStock - reservedQty);
+        if (qty > 0 && unreservedStock < qty) {
+          throw new Error(
+            reservedQty > 0
+              ? `Insufficient unreserved warehouse stock for "${product.name}". Unreserved: ${unreservedStock} ${product.unit} (${reservedQty} reserved for pending Pre-Orders), requested: ${qty}`
+              : `Insufficient warehouse regular stock for "${product.name}". Available: ${product.currentStock} ${product.unit}, requested: ${qty}`
+          );
         }
         if (freeQty > 0 && product.freeStock < freeQty) {
           throw new Error(`Insufficient warehouse free issue stock for "${product.name}". Available: ${product.freeStock} ${product.unit}, requested: ${freeQty}`);
