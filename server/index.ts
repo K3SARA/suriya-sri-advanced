@@ -8223,6 +8223,16 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
       orderBy: { createdAt: 'desc' }
     });
 
+    // Lookup users who took the pre-orders
+    const userIds = Array.from(new Set(preOrders.map(po => po.userId).filter((id): id is string => Boolean(id))));
+    const users = userIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, fullName: true, username: true, role: true }
+        })
+      : [];
+    const userMap = new Map(users.map(u => [u.id, u]));
+
     // Compute UI summary metadata for each pre-order
     const formatted = preOrders.map(po => {
       const totalItemsCount = po.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -8232,11 +8242,16 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
       // Stock availability in central warehouse
       const hasAvailableStock = po.items.length > 0 && po.items.every(item => item.product.currentStock >= item.quantity);
 
+      const takenByUser = po.userId ? (userMap.get(po.userId) || null) : null;
+      const takenByName = takenByUser?.fullName || takenByUser?.username || (po.source === 'OFFICE' ? 'Office' : 'Rep');
+
       return {
         ...po,
         totalItemsCount,
         totalEstimatedValue,
-        hasAvailableStock
+        hasAvailableStock,
+        takenByUser,
+        takenByName
       };
     });
 

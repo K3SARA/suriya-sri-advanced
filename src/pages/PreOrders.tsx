@@ -884,6 +884,7 @@ export const PreOrders: React.FC = () => {
                     <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       <th className="py-3 px-4">Pre-Order #</th>
                       <th className="py-3 px-4">Customer</th>
+                      <th className="py-3 px-4">Taken By</th>
                       <th className="py-3 px-4">Items</th>
                       <th className="py-3 px-4 text-right">Est. Total</th>
                       <th className="py-3 px-4 text-center">Delivery Date</th>
@@ -907,6 +908,18 @@ export const PreOrders: React.FC = () => {
                           <div className="text-[11px] text-slate-400">
                             {po.customer?.route?.name || po.customer?.city || 'General'}
                           </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-slate-800">
+                            {po.takenByName || (po.source === 'OFFICE' ? 'Office' : 'Rep')}
+                          </div>
+                          <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide ${
+                            po.source === 'OFFICE'
+                              ? 'bg-slate-100 text-slate-600'
+                              : 'bg-indigo-50 text-indigo-700'
+                          }`}>
+                            {po.source === 'OFFICE' ? 'Office' : 'Rep'}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4">
                           <button

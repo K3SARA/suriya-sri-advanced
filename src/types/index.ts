@@ -325,6 +325,13 @@ export interface PreOrder {
   totalItemsCount?: number;
   totalEstimatedValue?: number;
   hasAvailableStock?: boolean;
+  takenByName?: string | null;
+  takenByUser?: {
+    id: string;
+    fullName: string;
+    username: string;
+    role: string;
+  } | null;
 }
 
 export interface ReturnableProduct {
