@@ -652,10 +652,10 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
 
                       {/* Expanded Bill Items & Delivered Action */}
                       {isSelected && (
-                        <div className="border-t border-slate-100 p-4 space-y-4 bg-slate-50/40">
-                          <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+                        <div className="border-t border-slate-100 p-4 space-y-4 bg-white">
+                          <div className="bg-slate-100 border border-slate-300/80 rounded-xl overflow-hidden shadow-2xs">
                             <table className="w-full text-left text-xs">
-                              <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-400 border-b border-slate-100">
+                              <thead className="bg-slate-200/80 text-[10px] font-bold uppercase text-slate-600 border-b border-slate-300/70">
                                 <tr>
                                   <th className="py-2 px-3">Product</th>
                                   <th className="py-2 px-3 text-center">
@@ -664,7 +664,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                                   <th className="py-2 px-3 text-right">Total</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-100">
+                              <tbody className="divide-y divide-slate-200/80 bg-slate-100/80">
                                 {po.items.map(item => {
                                   const accepted = isReturnMode ? (acceptedQtyMap[item.productId] ?? item.quantity) : item.quantity;
                                   const returnedToLorry = item.quantity - accepted;
@@ -674,7 +674,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                                     <tr key={item.id}>
                                       <td className="py-2.5 px-3">
                                         <div className="font-semibold text-slate-900">{item.product?.name}</div>
-                                        <div className="text-[10px] font-mono text-slate-400">
+                                        <div className="text-[10px] font-mono text-slate-500">
                                           {item.product?.sku}
                                           {isReturnMode && returnedToLorry > 0 && (
                                             <span className="ml-2 text-amber-700 font-bold">
