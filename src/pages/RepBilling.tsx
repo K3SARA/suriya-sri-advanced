@@ -2504,7 +2504,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   }
 
   return (
-    <div className="min-h-screen w-full flex flex-col bg-[#F8FAFC] text-slate-900 select-none">
+    <div className={`${currentStep === 1 ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} w-full flex flex-col bg-[#F8FAFC] text-slate-900 select-none`}>
       {/* 1. SINGLE UNIFIED SLIM HEADER (APPLE iOS MINIMAL STYLE) */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 sm:px-5 py-2.5 flex items-center justify-between shadow-2xs">
         {/* Left: Rep Identity & Route + Tap-to-toggle GPS Beacon Pill */}
@@ -2724,12 +2724,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       )}
 
       {/* 3. STEP VIEWS (Clean, Single Page, Minimal Text) */}
-      <div className="flex-1 flex flex-col max-w-2xl w-full mx-auto px-4 pt-3 pb-2">
+      <div className={`flex-1 flex flex-col max-w-2xl w-full mx-auto px-4 pt-3 ${currentStep === 1 ? 'pb-2 min-h-0 overflow-hidden' : 'pb-3'}`}>
         {/* ======================================================== */}
         {/* STEP 1: SELECT CUSTOMER */}
         {/* ======================================================== */}
         {currentStep === 1 && (
-          <div className="flex-1 flex flex-col gap-3">
+          <div className="flex-1 flex flex-col gap-2.5 min-h-0">
             {/* Rep Sales Target Goal Widget */}
             {user?.monthlyTarget && user.monthlyTarget > 0 ? (
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-2xl p-2.5 flex items-center justify-between text-xs shadow-2xs">
@@ -3085,7 +3085,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             )}
 
             {/* Customer List (Rendered by Smart Route Sequence or Standard List) */}
-            <div className="space-y-2 flex-1 overflow-y-auto pr-0.5">
+            <div className="space-y-2 flex-1 min-h-0 overflow-y-auto pr-0.5">
               {routeViewMode === 'SMART_SEQUENCE' && routeStopsList ? (
                 // SMART TSP ROUTE SEQUENCE LIST
                 routeStopsList.map(stop => {
@@ -3287,9 +3287,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               )}
             </div>
 
-            {/* Selected Customer Inline Drawer (Only if selected) */}
+            {/* Selected Customer Floating Card (Fits cleanly to screen, non-sticky) */}
             {selectedCustomer && (
-              <div className="sticky bottom-0 z-20 -mx-1 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-200/95 backdrop-blur-md border border-slate-300 rounded-2xl space-y-2.5 shadow-lg animate-in fade-in">
+              <div className="shrink-0 max-h-[44dvh] overflow-y-auto p-3 bg-slate-200/95 border border-slate-300 rounded-2xl space-y-2.5 shadow-md animate-in fade-in">
                 {/* Method Switcher */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
