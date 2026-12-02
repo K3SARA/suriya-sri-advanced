@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Plus, 
   Search, 
@@ -58,7 +58,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
   const loadData = async () => {
     try {
       const [custList, routeList] = await Promise.all([
-        CustomerService.getAll(search, selectedRouteId !== 'ALL' ? selectedRouteId : undefined),
+        CustomerService.getAll(undefined, selectedRouteId !== 'ALL' ? selectedRouteId : undefined),
         RouteService.getAll()
       ]);
       setCustomers(custList);
@@ -72,7 +72,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
 
   useEffect(() => {
     loadData();
-  }, [search, selectedRouteId]);
+  }, [selectedRouteId]);
 
   const openAddModal = () => {
     setEditingCustomer(null);
@@ -144,6 +144,50 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
   const totalOutstandingAll = customers.reduce((sum, c) => sum + (c.outstandingBalance || 0), 0);
   const customersWithDebt = customers.filter(c => (c.outstandingBalance || 0) > 0);
 
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return customers;
+
+    const getRank = (c: Customer): number => {
+      const name = (c.name || '').toLowerCase();
+      const code = (c.code || '').toLowerCase();
+      const phone = (c.phone || '').toLowerCase();
+      const company = (c.companyName || '').toLowerCase();
+      const address = (c.deliveryAddress || '').toLowerCase();
+      const city = (c.city || '').toLowerCase();
+      const routeName = (c.route?.name || '').toLowerCase();
+      const routeCode = (c.route?.code || '').toLowerCase();
+
+      if (name === q || code === q || phone === q) return 0;
+      if (name.startsWith(q) || code.startsWith(q) || phone.startsWith(q)) return 1;
+      if (
+        name.split(/\s+/).some(w => w.startsWith(q)) ||
+        company.startsWith(q)
+      ) {
+        return 2;
+      }
+      if (
+        name.includes(q) ||
+        code.includes(q) ||
+        phone.includes(q) ||
+        company.includes(q) ||
+        address.includes(q) ||
+        city.includes(q) ||
+        routeName.includes(q) ||
+        routeCode.includes(q)
+      ) {
+        return 3;
+      }
+      return 99;
+    };
+
+    return customers
+      .map(c => ({ c, rank: getRank(c) }))
+      .filter(item => item.rank < 99)
+      .sort((a, b) => a.rank - b.rank || a.c.name.localeCompare(b.c.name))
+      .map(item => item.c);
+  }, [customers, search]);
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-4 sm:space-y-6 overflow-y-auto h-full pb-24 md:pb-8">
       {/* Header */}
@@ -207,19 +251,29 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
       )}
 
       {/* Search & Route Filter Bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="relative w-full sm:w-96">
-          <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
+        <div className="relative w-full sm:w-80 md:w-96 shrink-0">
+          <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
           <input
             type="text"
             placeholder="Search by client name, code, phone, shop..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#0071E3] font-medium"
+            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-8 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#0071E3] font-medium"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+              title="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0 flex-1 overflow-x-auto pb-1 sm:pb-0">
           <button
             onClick={() => setSelectedRouteId('ALL')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
@@ -248,7 +302,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
 
       {/* Customer Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-        {customers.map((c) => {
+        {filteredCustomers.map((c) => {
           const hasDebt = (c.outstandingBalance || 0) > 0;
           return (
             <div
