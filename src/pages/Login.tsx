@@ -81,7 +81,9 @@ const DEFAULT_OFFLINE_ACCOUNTS: Record<string, { password: string; user: User }>
   }
 };
 
-const IS_LORRY_APP = import.meta.env.VITE_APP_MODE === 'lorry';
+const IS_LORRY_APP =
+  import.meta.env.VITE_APP_MODE === 'lorry' ||
+  (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'lorry');
 
 export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [username, setUsername] = useState('');
