@@ -156,6 +156,7 @@ export const ProfitAndLoss: React.FC = () => {
           <button
             onClick={exportCSV}
             disabled={!report || loading}
+            title={!report || loading ? 'Report data is still loading or unavailable' : undefined}
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-2xl shadow-2xs transition text-xs disabled:opacity-50"
           >
             <Download className="w-4 h-4 text-slate-500" />
@@ -164,6 +165,7 @@ export const ProfitAndLoss: React.FC = () => {
           <button
             onClick={handlePrint}
             disabled={!report || loading}
+            title={!report || loading ? 'Report data is still loading or unavailable' : undefined}
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0071E3] hover:bg-blue-600 text-white font-semibold rounded-2xl shadow-sm transition text-xs disabled:opacity-50"
           >
             <Printer className="w-4 h-4" />

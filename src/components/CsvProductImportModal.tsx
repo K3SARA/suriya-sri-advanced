@@ -534,6 +534,7 @@ export const CsvProductImportModal: React.FC<CsvProductImportModalProps> = ({
             <button
               type="button"
               disabled={isSubmitting || parsedRows.filter(r => r.isValid).length === 0}
+              title={parsedRows.filter(r => r.isValid).length === 0 ? 'Upload a valid CSV file with product rows first' : (isSubmitting ? 'Importing products...' : undefined)}
               onClick={handleExecuteImport}
               className={`px-5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 text-white shadow-sm transition ${
                 isSubmitting || parsedRows.filter(r => r.isValid).length === 0

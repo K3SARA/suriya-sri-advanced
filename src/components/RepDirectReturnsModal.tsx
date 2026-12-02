@@ -1056,6 +1056,7 @@ export const RepDirectReturnsModal: React.FC<RepDirectReturnsModalProps> = ({
             <button
               type="submit"
               disabled={loading || returnLines.length === 0}
+              title={returnLines.length === 0 ? 'Add at least 1 return item first' : (loading ? 'Submitting return...' : undefined)}
               className={`w-full py-3 rounded-2xl text-xs font-bold text-white shadow-sm flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer ${
                 loading || returnLines.length === 0
                   ? 'bg-slate-300 cursor-not-allowed'

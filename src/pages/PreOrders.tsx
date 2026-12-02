@@ -1101,9 +1101,31 @@ export const PreOrders: React.FC = () => {
               </div>
             </div>
 
+            {hasShortageInLoad && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200/80 text-[11px] font-semibold text-rose-800 flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>
+                  Insufficient warehouse stock for:{' '}
+                  {morningPickingList
+                    .filter(i => i.warehouseStock < i.qty)
+                    .map(i => `${i.name} (need ${i.qty}, stock ${i.warehouseStock})`)
+                    .join(', ')}
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
               disabled={loadingLorry || selectedPreOrderIds.length === 0 || hasShortageInLoad}
+              title={
+                loadingLorry
+                  ? 'Loading lorry...'
+                  : selectedPreOrderIds.length === 0
+                    ? 'Tick at least one pre-order on the left to load'
+                    : hasShortageInLoad
+                      ? `Insufficient warehouse stock for ${morningPickingList.filter(i => i.warehouseStock < i.qty).map(i => i.name).join(', ')}`
+                      : undefined
+              }
               onClick={handleLoadLorry}
               className="w-full py-3 bg-slate-900 hover:bg-black disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
             >
@@ -1488,6 +1510,7 @@ export const PreOrders: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submittingForm || picked.length === 0}
+                        title={picked.length === 0 ? 'Enter quantity for at least 1 in-stock product' : (submittingForm ? 'Booking pre-order...' : undefined)}
                         className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                       >
                         {submittingForm ? 'Booking...' : 'Confirm Pre-Order'}

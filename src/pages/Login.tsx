@@ -348,6 +348,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               disabled={loadingLorries || !selectedLorryId}
+              title={loadingLorries ? 'Loading lorries...' : (!selectedLorryId ? 'Select a lorry first (or add one in Settings)' : undefined)}
               onClick={() => {
                 const chosen = lorriesList.find(l => l.id === selectedLorryId);
                 if (!chosen) return;

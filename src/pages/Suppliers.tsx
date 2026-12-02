@@ -1098,6 +1098,7 @@ export const Suppliers: React.FC = () => {
                   <button
                     type="submit"
                     disabled={submitting || grnItems.length === 0}
+                    title={grnItems.length === 0 ? 'Add at least 1 product to receive' : (submitting ? 'Receiving GRN...' : undefined)}
                     className="flex-1 sm:flex-initial px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition disabled:opacity-50"
                   >
                     <Package className="w-4 h-4" />

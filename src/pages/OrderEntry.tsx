@@ -413,6 +413,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
             {/* Apple Primary Action Button */}
             <button
               disabled={cart.length === 0 || submitting}
+              title={cart.length === 0 ? 'Add at least 1 item to the cart first' : (submitting ? 'Submitting order...' : undefined)}
               onClick={handleCompleteOrder}
               className={`w-full py-4 rounded-2xl font-bold text-white text-base shadow-sm transition-all duration-150 flex items-center justify-center gap-2 ${
                 cart.length === 0 || submitting

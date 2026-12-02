@@ -456,6 +456,7 @@ export const RepDirectCollectionModal: React.FC<RepDirectCollectionModalProps> =
           <button
             type="submit"
             disabled={loading || numAmount <= 0}
+            title={numAmount <= 0 ? 'Enter a payment amount greater than 0' : (loading ? 'Recording collection...' : undefined)}
             className={`w-full py-3 rounded-2xl text-xs font-bold text-white shadow-sm flex items-center justify-center gap-2 transition active:scale-[0.98] ${
               loading || numAmount <= 0
                 ? 'bg-slate-300 cursor-not-allowed'

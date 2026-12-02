@@ -1948,6 +1948,7 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
               <button
                 type="submit"
                 disabled={submitting || availableItems.length === 0}
+                title={availableItems.length === 0 ? 'No in-stock items available to bill' : (submitting ? 'Saving bill...' : undefined)}
                 className={`flex-1 sm:flex-initial px-6 py-3.5 active:scale-[0.99] text-white text-sm font-bold rounded-2xl shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 ${billMode === 'LORRY'
                     ? 'bg-[#0071E3] hover:bg-blue-600'
                     : 'bg-emerald-600 hover:bg-emerald-700'

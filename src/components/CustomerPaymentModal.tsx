@@ -471,6 +471,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={loading || numAmount <= 0}
+            title={numAmount <= 0 ? 'Enter a payment amount greater than 0' : (loading ? 'Recording payment...' : undefined)}
             className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-2 disabled:opacity-50"
           >
             <Receipt className="w-4 h-4" />

@@ -940,6 +940,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
               <button
                 type="button"
                 disabled={unloadingStock || lorryStocks.length === 0}
+                title={lorryStocks.length === 0 ? 'No items currently on this lorry to unload' : (unloadingStock ? 'Unloading items to warehouse...' : undefined)}
                 onClick={handleConfirmUnload}
                 className="px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -1105,6 +1106,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                     <button
                       type="button"
                       disabled={submittingReturn || selected.length === 0}
+                      title={selected.length === 0 ? 'Select at least 1 billed item to return' : (submittingReturn ? 'Saving return...' : undefined)}
                       onClick={handleSubmitReturn}
                       className="px-4 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
                     >

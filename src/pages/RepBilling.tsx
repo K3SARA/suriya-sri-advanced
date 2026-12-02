@@ -4076,6 +4076,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 type="button"
                 onClick={() => setCurrentStep(2)}
                 disabled={cart.length === 0}
+                title={cart.length === 0 ? 'Add at least 1 item to the cart to checkout' : undefined}
                 className="py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5"
               >
                 <span>View Cart ({totalItemsCount})</span>
@@ -6795,6 +6796,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <button
                         type="button"
                         disabled={picked.length === 0}
+                        title={picked.length === 0 ? 'Pick at least 1 item before applying discounts' : undefined}
                         onClick={() => setShowPreOrderDiscountModal(true)}
                         className={`px-3 py-2 text-xs font-bold rounded-xl border transition cursor-pointer disabled:opacity-40 ${
                           totalDiscountGiven > 0
@@ -6814,6 +6816,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <button
                         type="submit"
                         disabled={submittingPreOrder || picked.length === 0}
+                        title={picked.length === 0 ? 'Enter quantity for at least 1 in-stock product' : (submittingPreOrder ? 'Saving pre-order...' : undefined)}
                         className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                       >
                         {submittingPreOrder ? 'Saving...' : 'Confirm'}
