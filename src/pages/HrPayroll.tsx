@@ -17,7 +17,9 @@ import {
   Edit,
   RefreshCw,
   Sparkles,
-  Clock
+  Clock,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { HrService, LorryService } from '../services/api';
 import { LiveSyncService } from '../services/liveSync';
@@ -83,7 +85,9 @@ export const HrPayroll: React.FC = () => {
   const [isRunPayrollModalOpen, setIsRunPayrollModalOpen] = useState(false);
   const [syncingStaff, setSyncingStaff] = useState(false);
 
-  // Staff-Wise Monthly Timesheet Modal State
+  // Staff-Wise Monthly Timesheet / Attendance Calendar Modal State
+  const [timesheetView, setTimesheetView] = useState<'calendar' | 'list'>('calendar');
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
   const [timesheetModal, setTimesheetModal] = useState<{
     employee: Employee;
     month: number;
@@ -234,6 +238,7 @@ export const HrPayroll: React.FC = () => {
   }, [activeTab, attendanceDate]);
 
   const openStaffTimesheet = async (emp: Employee, m = payrollMonth, y = payrollYear) => {
+    setSelectedCalendarDate(null);
     setTimesheetModal({
       employee: emp,
       month: m,
@@ -764,16 +769,27 @@ export const HrPayroll: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-right">
-                            <button
-                              onClick={() => {
-                                setEditingEmployee(emp);
-                                setIsEmployeeModalOpen(true);
-                              }}
-                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                              title="Edit Employee"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openStaffTimesheet(emp)}
+                                className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
+                                title="View Attendance Calendar"
+                              >
+                                <Calendar className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEmployee(emp);
+                                  setIsEmployeeModalOpen(true);
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                                title="Edit Employee"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1286,139 +1302,344 @@ export const HrPayroll: React.FC = () => {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* MODAL: STAFF-WISE MONTHLY TIMESHEET */}
+      {/* MODAL: STAFF-WISE ATTENDANCE CALENDAR & TIMESHEET */}
       {/* ---------------------------------------------------- */}
-      {timesheetModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  {timesheetModal.employee.fullName} — Monthly Timesheet
-                </h3>
-                <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                  {timesheetModal.employee.employeeNumber} • {timesheetModal.employee.designation}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={timesheetModal.month}
-                  onChange={(e) => openStaffTimesheet(timesheetModal.employee, Number(e.target.value), timesheetModal.year)}
-                  className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700"
-                >
-                  {MONTH_NAMES.map((m, idx) => (
-                    <option key={m} value={idx + 1}>{m}</option>
-                  ))}
-                </select>
-                <select
-                  value={timesheetModal.year}
-                  onChange={(e) => openStaffTimesheet(timesheetModal.employee, timesheetModal.month, Number(e.target.value))}
-                  className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 font-mono"
-                >
-                  {[2025, 2026, 2027].map(y => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setTimesheetModal(null)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+      {timesheetModal && (() => {
+        const recordByDate = new Map<string, (typeof timesheetModal.records)[number]>();
+        timesheetModal.records.forEach((r) => {
+          const key = (r.date || '').slice(0, 10);
+          if (key) recordByDate.set(key, r);
+        });
 
-            {timesheetModal.summary && (
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 px-5 py-3 bg-slate-50/40 border-b border-slate-100 text-center">
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Present</span>
-                  <span className="text-sm font-extrabold font-mono text-emerald-600">{timesheetModal.summary.presentDays}</span>
+        const { month: calMonth, year: calYear } = timesheetModal;
+        const firstDayOfWeek = new Date(calYear, calMonth - 1, 1).getDay(); // 0 = Sun
+        const daysInMonth = new Date(calYear, calMonth, 0).getDate();
+        const todayStr = new Date().toISOString().slice(0, 10);
+
+        const shiftMonth = (delta: number) => {
+          let nextM = calMonth + delta;
+          let nextY = calYear;
+          if (nextM < 1) {
+            nextM = 12;
+            nextY -= 1;
+          } else if (nextM > 12) {
+            nextM = 1;
+            nextY += 1;
+          }
+          openStaffTimesheet(timesheetModal.employee, nextM, nextY);
+        };
+
+        const selectedRecord = selectedCalendarDate ? recordByDate.get(selectedCalendarDate) : null;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+            <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+              <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {timesheetModal.employee.fullName} — Attendance Calendar
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                    {timesheetModal.employee.employeeNumber} • {timesheetModal.employee.designation}
+                  </p>
                 </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Half Day</span>
-                  <span className="text-sm font-extrabold font-mono text-amber-600">{timesheetModal.summary.halfDays}</span>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Absent</span>
-                  <span className="text-sm font-extrabold font-mono text-rose-600">{timesheetModal.summary.absentDays}</span>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Duty Hrs</span>
-                  <span className="text-sm font-extrabold font-mono text-slate-900">{timesheetModal.summary.totalDutyHours}h</span>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">OT Hrs</span>
-                  <span className="text-sm font-extrabold font-mono text-blue-600">{timesheetModal.summary.totalOtHours}h</span>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200/80">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Sales ({timesheetModal.summary.salesCount})</span>
-                  <span className="text-xs sm:text-sm font-extrabold font-mono text-indigo-600 truncate block">
-                    {formatMoney(timesheetModal.summary.totalSales)}
-                  </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5 mr-1">
+                    <button
+                      type="button"
+                      onClick={() => setTimesheetView('calendar')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        timesheetView === 'calendar'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Calendar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimesheetView('list')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        timesheetView === 'list'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      List
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(-1)}
+                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    title="Previous Month"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <select
+                    value={calMonth}
+                    onChange={(e) => openStaffTimesheet(timesheetModal.employee, Number(e.target.value), calYear)}
+                    className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                  >
+                    {MONTH_NAMES.map((m, idx) => (
+                      <option key={m} value={idx + 1}>{m}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={calYear}
+                    onChange={(e) => openStaffTimesheet(timesheetModal.employee, calMonth, Number(e.target.value))}
+                    className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 font-mono"
+                  >
+                    {[2025, 2026, 2027].map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(1)}
+                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    title="Next Month"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimesheetModal(null)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer ml-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-            )}
 
-            <div className="p-5 overflow-y-auto flex-1">
-              {timesheetModal.loading ? (
-                <div className="py-10 text-center text-xs text-slate-400">Loading timesheet...</div>
-              ) : timesheetModal.records.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  No attendance records logged for {MONTH_NAMES[timesheetModal.month - 1]} {timesheetModal.year}.
-                </div>
-              ) : (
-                <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                      <tr>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
-                        <th className="py-2.5 px-3 text-center">Status</th>
-                        <th className="py-2.5 px-3 text-center whitespace-nowrap">Check In</th>
-                        <th className="py-2.5 px-3 text-center whitespace-nowrap">Check Out</th>
-                        <th className="py-2.5 px-3 text-right">Duty</th>
-                        <th className="py-2.5 px-3 text-right">OT</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {timesheetModal.records.map(r => (
-                        <tr key={r.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">{r.date}</td>
-                          <td className="py-2.5 px-3 text-center">
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                              r.status === 'PRESENT'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : r.status === 'HALF_DAY'
-                                ? 'bg-amber-50 text-amber-700'
-                                : r.status === 'ABSENT'
-                                ? 'bg-rose-50 text-rose-700'
-                                : 'bg-indigo-50 text-indigo-700'
-                            }`}>
-                              {r.status}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700 whitespace-nowrap">
-                            {r.checkInTime || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-700 whitespace-nowrap">
-                            {r.checkOutTime || '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                            {r.dutyHours ? `${r.dutyHours.toFixed(1)}h` : '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-blue-600 font-semibold whitespace-nowrap">
-                            {r.otHours ? `${r.otHours.toFixed(1)}h` : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {timesheetModal.summary && (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 px-5 py-3 bg-slate-50/40 border-b border-slate-100 text-center">
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Present</span>
+                    <span className="text-sm font-extrabold font-mono text-emerald-600">{timesheetModal.summary.presentDays}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Half Day</span>
+                    <span className="text-sm font-extrabold font-mono text-amber-600">{timesheetModal.summary.halfDays}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Absent</span>
+                    <span className="text-sm font-extrabold font-mono text-rose-600">{timesheetModal.summary.absentDays}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Duty Hrs</span>
+                    <span className="text-sm font-extrabold font-mono text-slate-900">{timesheetModal.summary.totalDutyHours}h</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">OT Hrs</span>
+                    <span className="text-sm font-extrabold font-mono text-blue-600">{timesheetModal.summary.totalOtHours}h</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Sales ({timesheetModal.summary.salesCount})</span>
+                    <span className="text-xs sm:text-sm font-extrabold font-mono text-indigo-600 truncate block">
+                      {formatMoney(timesheetModal.summary.totalSales)}
+                    </span>
+                  </div>
                 </div>
               )}
+
+              <div className="p-5 overflow-y-auto flex-1">
+                {timesheetModal.loading ? (
+                  <div className="py-10 text-center text-xs text-slate-400">Loading attendance...</div>
+                ) : timesheetView === 'calendar' ? (
+                  <div className="space-y-3">
+                    {/* Weekday Headers */}
+                    <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                        <div key={d} className="py-1">{d}</div>
+                      ))}
+                    </div>
+
+                    {/* Calendar Days */}
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {Array.from({ length: firstDayOfWeek }).map((_, idx) => (
+                        <div key={`empty-${idx}`} className="h-14 sm:h-16 rounded-xl bg-slate-50/40" />
+                      ))}
+                      {Array.from({ length: daysInMonth }).map((_, idx) => {
+                        const dayNum = idx + 1;
+                        const dateStr = `${calYear}-${String(calMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                        const rec = recordByDate.get(dateStr);
+                        const isToday = dateStr === todayStr;
+                        const isSelected = selectedCalendarDate === dateStr;
+
+                        const statusStyle = !rec
+                          ? 'bg-slate-50/70 border-slate-200/70 text-slate-400 hover:bg-slate-100/70'
+                          : rec.status === 'PRESENT'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100/70'
+                          : rec.status === 'HALF_DAY'
+                          ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100/70'
+                          : rec.status === 'ABSENT'
+                          ? 'bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100/70'
+                          : 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:bg-indigo-100/70';
+
+                        const badgeText = !rec
+                          ? null
+                          : rec.status === 'PRESENT'
+                          ? 'Present'
+                          : rec.status === 'HALF_DAY'
+                          ? 'Half'
+                          : rec.status === 'ABSENT'
+                          ? 'Absent'
+                          : 'Leave';
+
+                        const badgeStyle = !rec
+                          ? ''
+                          : rec.status === 'PRESENT'
+                          ? 'bg-emerald-600 text-white'
+                          : rec.status === 'HALF_DAY'
+                          ? 'bg-amber-500 text-white'
+                          : rec.status === 'ABSENT'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-indigo-600 text-white';
+
+                        return (
+                          <button
+                            key={dateStr}
+                            type="button"
+                            onClick={() => setSelectedCalendarDate(isSelected ? null : dateStr)}
+                            className={`h-14 sm:h-16 p-1.5 rounded-xl border text-left flex flex-col justify-between transition cursor-pointer ${statusStyle} ${
+                              isToday ? 'ring-2 ring-blue-500 ring-offset-1' : ''
+                            } ${isSelected ? 'ring-2 ring-slate-900 ring-offset-1' : ''}`}
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <span className={`text-xs font-bold font-mono ${rec ? 'text-slate-900' : 'text-slate-400'}`}>
+                                {dayNum}
+                              </span>
+                              {isToday && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" title="Today" />
+                              )}
+                            </div>
+                            {badgeText ? (
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md w-fit leading-tight ${badgeStyle}`}>
+                                {badgeText}
+                              </span>
+                            ) : (
+                              <span className="text-[9px] text-slate-300 font-mono">—</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Legend */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block" /> Present
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" /> Half Day
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" /> Absent
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-indigo-600 inline-block" /> Leave
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-slate-200 inline-block" /> Not Marked
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-400">Click any date for details</span>
+                    </div>
+
+                    {/* Selected Day Details */}
+                    {selectedCalendarDate && (
+                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900">{selectedCalendarDate}</span>
+                          {selectedRecord ? (
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              selectedRecord.status === 'PRESENT'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : selectedRecord.status === 'HALF_DAY'
+                                ? 'bg-amber-100 text-amber-800'
+                                : selectedRecord.status === 'ABSENT'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-indigo-100 text-indigo-800'
+                            }`}>
+                              {selectedRecord.status}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">No attendance marked for this date</span>
+                          )}
+                        </div>
+                        {selectedRecord && (
+                          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-600">
+                            <span>In: <strong className="text-emerald-700">{selectedRecord.checkInTime || '—'}</strong></span>
+                            <span>Out: <strong className="text-blue-700">{selectedRecord.checkOutTime || '—'}</strong></span>
+                            <span>Duty: <strong>{selectedRecord.dutyHours ? `${selectedRecord.dutyHours.toFixed(1)}h` : '—'}</strong></span>
+                            <span>OT: <strong className="text-blue-600">{selectedRecord.otHours ? `${selectedRecord.otHours.toFixed(1)}h` : '—'}</strong></span>
+                            {selectedRecord.notes && (
+                              <span className="font-sans text-slate-500">({selectedRecord.notes})</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : timesheetModal.records.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No attendance records logged for {MONTH_NAMES[calMonth - 1]} {calYear}.
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                        <tr>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                          <th className="py-2.5 px-3 text-center">Status</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Check In</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Check Out</th>
+                          <th className="py-2.5 px-3 text-right">Duty</th>
+                          <th className="py-2.5 px-3 text-right">OT</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {timesheetModal.records.map(r => (
+                          <tr key={r.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">{r.date}</td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                r.status === 'PRESENT'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : r.status === 'HALF_DAY'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : r.status === 'ABSENT'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-indigo-50 text-indigo-700'
+                              }`}>
+                                {r.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700 whitespace-nowrap">
+                              {r.checkInTime || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-700 whitespace-nowrap">
+                              {r.checkOutTime || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                              {r.dutyHours ? `${r.dutyHours.toFixed(1)}h` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-blue-600 font-semibold whitespace-nowrap">
+                              {r.otHours ? `${r.otHours.toFixed(1)}h` : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
