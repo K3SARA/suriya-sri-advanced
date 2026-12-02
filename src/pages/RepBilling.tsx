@@ -228,6 +228,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [preOrderStockAvail, setPreOrderStockAvail] = useState<Record<string, number>>({});
   const [preOrderStockLoading, setPreOrderStockLoading] = useState<boolean>(false);
   const [preOrderStockError, setPreOrderStockError] = useState<string | null>(null);
+  const [preOrderSubmitError, setPreOrderSubmitError] = useState<string | null>(null);
   const [preOrderItemDiscounts, setPreOrderItemDiscounts] = useState<Record<string, { mode: 'PCT' | 'AMT'; value: string }>>({});
   const [preOrderBillDiscount, setPreOrderBillDiscount] = useState<{ mode: 'PCT' | 'AMT'; value: string }>({ mode: 'PCT', value: '' });
   const [showPreOrderDiscountModal, setShowPreOrderDiscountModal] = useState<boolean>(false);
@@ -1334,12 +1335,34 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     setTimeout(() => setAutoCheckinToast(null), 3500);
   };
 
+  const refreshPreOrderStock = async () => {
+    try {
+      const avail = await PreOrderService.getStockAvailability();
+      const map: Record<string, number> = {};
+      avail.forEach(a => {
+        map[a.productId] = a.availableForPreOrder;
+      });
+      setPreOrderStockAvail(map);
+    } catch {
+      // Ignore silent refresh failures
+    }
+  };
+
+  useEffect(() => {
+    if (!showPreOrderModal) return;
+    const unsubscribe = LiveSyncService.subscribe(() => {
+      refreshPreOrderStock();
+    });
+    return unsubscribe;
+  }, [showPreOrderModal]);
+
   const handleOpenPreOrderModal = async () => {
     setPreOrderSearch('');
     setPreOrderSizeFilter('ALL');
     setPreOrderSelectedOnly(false);
     setPreOrderQtyMap({});
     setPreOrderStockError(null);
+    setPreOrderSubmitError(null);
     setPreOrderStockLoading(true);
     setShowPreOrderModal(true);
     try {
@@ -1379,7 +1402,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         return { productId, quantity: q, unitPrice, discountPercent, discountAmount };
       });
     if (validItems.length === 0) {
-      setErrorMessage('Please enter a quantity for at least one in-stock product.');
+      setPreOrderSubmitError('Please enter a quantity for at least one in-stock product.');
       return;
     }
 
@@ -1392,6 +1415,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
     try {
       setSubmittingPreOrder(true);
+      setPreOrderSubmitError(null);
       await PreOrderService.create({
         customerId: selectedCustomerId,
         lorryId: selectedLorryId || undefined,
@@ -1410,13 +1434,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       setPreOrderBillDiscount({ mode: 'PCT', value: '' });
       setPreOrderSearch('');
       setPreOrderNotes('');
+      setPreOrderSubmitError(null);
       setAutoCheckinToast('✓ Pre-order booked! Scheduled for morning lorry load.');
       setTimeout(() => setAutoCheckinToast(null), 4000);
 
       const pos = await PreOrderService.getByCustomer(selectedCustomerId, 'ALL');
       setCustomerPreOrders(Array.isArray(pos) ? pos.filter(p => p.status === 'PENDING' || p.status === 'LOADED') : []);
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.error || err.message || 'Error recording pre-order');
+      setPreOrderSubmitError(err.response?.data?.error || err.message || 'Error recording pre-order');
+      refreshPreOrderStock();
     } finally {
       setSubmittingPreOrder(false);
     }
@@ -6746,21 +6772,32 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     const rawQty = preOrderQtyMap[p.id];
                     const numQty = Number(rawQty) || 0;
                     const isSelected = numQty > 0;
+                    const isOverStock = numQty > avail;
 
                     return (
                       <div
                         key={p.id}
                         className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition ${
-                          isSelected ? 'bg-indigo-50/70 border-indigo-300' : 'bg-white border-slate-200/80'
+                          isOverStock
+                            ? 'bg-rose-50/80 border-rose-300'
+                            : isSelected
+                            ? 'bg-indigo-50/70 border-indigo-300'
+                            : 'bg-white border-slate-200/80'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-xs text-slate-900 truncate">{p.name}</div>
                           <div className="text-[10px] font-mono text-slate-500">
                             {p.sku} &bull; {formatMoney(p.unitPrice || 0)} &bull;{' '}
-                            <span className="text-emerald-700 font-semibold">Avail: {avail} {p.unit}</span>
+                            <span className={isOverStock ? 'text-rose-700 font-bold' : 'text-emerald-700 font-semibold'}>
+                              Avail: {avail} {p.unit}
+                            </span>
                           </div>
-                          {isSelected && (
+                          {isOverStock ? (
+                            <div className="text-[11px] font-bold text-rose-700 mt-0.5">
+                              Exceeds available stock (max {avail} {p.unit})
+                            </div>
+                          ) : isSelected && (
                             <div className="text-[11px] font-mono font-bold text-indigo-700 mt-0.5">
                               Amount: {formatMoney(numQty * (p.unitPrice || 0))}
                             </div>
@@ -6855,6 +6892,21 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                 return (
                   <div className="px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5 shrink-0">
+                    {preOrderSubmitError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <span>{preOrderSubmitError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreOrderSubmitError(null)}
+                          className="text-rose-500 hover:text-rose-700 font-bold shrink-0 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                         <span><strong className="text-slate-900">{picked.length}</strong> items</span>
