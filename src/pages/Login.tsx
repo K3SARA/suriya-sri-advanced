@@ -28,59 +28,6 @@ interface LoginProps {
   onLoginSuccess: (user: User) => void;
 }
 
-const DEFAULT_OFFLINE_ACCOUNTS: Record<string, { password: string; user: User }> = {
-  navin: {
-    password: 'navin123',
-    user: {
-      id: 'rep-navin-offline',
-      username: 'navin',
-      fullName: 'Navin (Sales Rep)',
-      role: 'REP',
-      status: 'ACTIVE',
-      phone: '0773669913',
-      lorryId: 'lorry-1',
-      lorry: {
-        id: 'lorry-1',
-        vehicleNumber: 'WP ND-4589',
-        driverName: 'Saman Kumara',
-        routeId: 'route-1',
-        routeName: 'Route 1 - Kandy & Central Highway',
-        routeCode: 'RT-01'
-      }
-    }
-  },
-  admin: {
-    password: 'admin123',
-    user: {
-      id: 'admin-offline',
-      username: 'admin',
-      fullName: 'Managing Director',
-      role: 'ADMIN',
-      status: 'ACTIVE',
-      phone: '0707077551'
-    }
-  },
-  supplier: {
-    password: 'supplier123',
-    user: {
-      id: 'supplier-offline',
-      username: 'supplier',
-      fullName: 'Ceylon Agro Suppliers',
-      role: 'SUPPLIER',
-      status: 'ACTIVE',
-      supplierId: 'sup-1',
-      supplier: {
-        id: 'sup-1',
-        code: 'SUP-01',
-        name: 'Ceylon Agro Suppliers',
-        phone: '0112345678',
-        email: 'info@ceylonagro.lk',
-        outstandingBalance: 125000
-      }
-    }
-  }
-};
-
 const IS_LORRY_APP =
   import.meta.env.VITE_APP_MODE === 'lorry' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'lorry');
@@ -93,14 +40,16 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lorryMode] = useState(IS_LORRY_APP);
-  const [lorriesList, setLorriesList] = useState<Lorry[]>([]);
+  const [lorriesList, setLorriesList] = useState<Pick<Lorry, 'id' | 'vehicleNumber' | 'driverName'>[]>([]);
+  const [lorryPin, setLorryPin] = useState('');
+  const [lorryLoginBusy, setLorryLoginBusy] = useState(false);
   const [loadingLorries, setLoadingLorries] = useState(false);
   const [selectedLorryId, setSelectedLorryId] = useState('');
 
   useEffect(() => {
     if (lorryMode && lorriesList.length === 0) {
       setLoadingLorries(true);
-      LorryService.getAll()
+      AuthService.getLoginLorries()
         .then(data => {
           setLorriesList(data);
           if (data.length > 0) setSelectedLorryId(data[0].id);
@@ -163,7 +112,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         password: password.trim()
       });
 
-      const user = response.user;
+      const user: User = { ...response.user, authToken: response.token };
       localStorage.setItem('distributor_auth_user', JSON.stringify(user));
       try {
         const rawMap = localStorage.getItem('distributor_offline_users_map');
@@ -196,14 +145,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             return;
           }
         } catch { }
-
-        // 3. Check if matches preconfigured offline accounts
-        const matchedAccount = DEFAULT_OFFLINE_ACCOUNTS[cleanUser];
-        if (matchedAccount && matchedAccount.password === cleanPass) {
-          localStorage.setItem('distributor_auth_user', JSON.stringify(matchedAccount.user));
-          onLoginSuccess(matchedAccount.user);
-          return;
-        }
 
         setErrorMessage(
           `Server offline. You can tap "⚡ Work in Offline Mode" below to bill without internet, or check Wi-Fi/Server Settings.`
@@ -293,30 +234,42 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                   ))}
                 </select>
               )}
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={6}
+                value={lorryPin}
+                onChange={e => setLorryPin(e.target.value.replace(/\D/g, ''))}
+                placeholder="Lorry PIN"
+                aria-label="Lorry PIN"
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold tracking-[0.3em] text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0C3B9B]"
+              />
             </div>
 
             <button
               type="button"
-              disabled={loadingLorries || !selectedLorryId}
-              title={loadingLorries ? 'Loading lorries...' : (!selectedLorryId ? 'Select a lorry first (or add one in Settings)' : undefined)}
-              onClick={() => {
-                const chosen = lorriesList.find(l => l.id === selectedLorryId);
-                if (!chosen) return;
-                const lorryUser: User = {
-                  id: `lorry-${chosen.id}`,
-                  username: chosen.vehicleNumber,
-                  fullName: chosen.driverName,
-                  role: 'LORRY',
-                  status: 'ACTIVE',
-                  lorryId: chosen.id,
-                  lorry: chosen
-                };
-                localStorage.setItem('distributor_auth_user', JSON.stringify(lorryUser));
-                onLoginSuccess(lorryUser);
+              disabled={loadingLorries || lorryLoginBusy || !selectedLorryId || lorryPin.length < 4}
+              title={loadingLorries ? 'Loading lorries...' : (!selectedLorryId ? 'Select a lorry first (or add one in Settings)' : (lorryPin.length < 4 ? 'Enter the lorry PIN' : undefined))}
+              onClick={async () => {
+                if (!selectedLorryId || lorryPin.length < 4) return;
+                setLorryLoginBusy(true);
+                setErrorMessage(null);
+                try {
+                  const response = await AuthService.lorryLogin(selectedLorryId, lorryPin);
+                  const lorryUser: User = { ...response.user, authToken: response.token };
+                  localStorage.setItem('distributor_auth_user', JSON.stringify(lorryUser));
+                  setLorryPin('');
+                  onLoginSuccess(lorryUser);
+                } catch (err: any) {
+                  setErrorMessage(err.response?.data?.error || 'Could not reach the server. Check Wi-Fi / Server Settings.');
+                } finally {
+                  setLorryLoginBusy(false);
+                }
               }}
               className="w-full bg-[#0C3B9B] hover:bg-[#082C78] text-white font-bold text-xs tracking-wide py-3 px-8 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-md shadow-[#0C3B9B]/25 border border-[#C59B27]/40 active:scale-[0.98]"
             >
-              Enter as Lorry
+              {lorryLoginBusy ? 'Checking PIN...' : 'Enter as Lorry'}
             </button>
 
             {/* Server Connection Bar */}

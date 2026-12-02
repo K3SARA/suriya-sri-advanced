@@ -22,10 +22,11 @@ function startBackendServer() {
     }
     const dbPath = path.join(dbDir, 'distributor.db');
 
-    // Seed initial database if it doesn't exist
+    // First start: copy the EMPTY template database built by scripts/build-template-db.js
+    // (never the developer's working prisma/distributor.db)
     const defaultTemplateDb = isPackaged
-      ? path.join(appRoot, 'prisma/distributor.db')
-      : path.join(__dirname, '../../prisma/distributor.db');
+      ? path.join(appRoot, 'prisma/template.db')
+      : path.join(__dirname, '../../prisma/template.db');
 
     if (!fs.existsSync(dbPath) && fs.existsSync(defaultTemplateDb)) {
       try {

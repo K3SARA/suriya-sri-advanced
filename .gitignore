@@ -7,6 +7,8 @@ dist-server/
 release/
 distributor.db
 distributor.db-journal
+template.db
+template.db-journal
 *.log
 npm-debug.log*
 .DS_Store

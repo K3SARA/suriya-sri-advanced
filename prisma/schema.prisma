@@ -97,6 +97,7 @@ model Lorry {
   routeId       String?
   route         Route?   @relation(fields: [routeId], references: [id])
   status        String   @default("ACTIVE") // ACTIVE, MAINTENANCE
+  loginPin      String?  // scrypt hash of the driver login PIN (never sent to clients)
   
   // Real-time Driver GPS Tracking
   currentLatitude    Float?
@@ -618,6 +619,7 @@ model User {
   supplierId       String?
   supplier         Supplier? @relation(fields: [supplierId], references: [id])
   status           String   @default("ACTIVE") // "ACTIVE" | "INACTIVE"
+  mustChangePassword Boolean @default(false) // forced on first login with a default password
   monthlyTarget    Float    @default(0.0) // Monthly revenue target amount
   dailyTarget      Float    @default(0.0) // Daily revenue target amount
   targetNewClients Int      @default(0)   // Monthly new shops onboarding target
@@ -824,3 +826,10 @@ model LorryStockTransferItem {
   freeQuantity  Int                @default(0)
 }
 
+
+// Key/value store for server configuration (system settings, auth signing secret)
+model AppConfig {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

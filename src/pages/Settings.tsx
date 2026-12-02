@@ -43,7 +43,7 @@ export const Settings: React.FC = () => {
     defaultCurrency: 'LKR',
     defaultCreditLimit: 50000,
     lowStockThreshold: 10,
-    adminCreditPasscode: '8888',
+    adminCreditPasscode: '',
     maxCreditDays: 30
   });
 
@@ -66,7 +66,8 @@ export const Settings: React.FC = () => {
     driverName: '',
     driverPhone: '',
     routeId: '',
-    status: 'ACTIVE' as 'ACTIVE' | 'MAINTENANCE'
+    status: 'ACTIVE' as 'ACTIVE' | 'MAINTENANCE',
+    loginPin: ''
   });
   const [savingLorry, setSavingLorry] = useState(false);
   const [lorryError, setLorryError] = useState<string | null>(null);
@@ -293,7 +294,7 @@ export const Settings: React.FC = () => {
 
   const handleWipeDatabase = async () => {
     const typed = window.prompt(
-      '⚠️ FACTORY RESET WARNING\n\nThis will permanently delete ALL products, customers, pre-orders, sales bills, payments, bank records, lorries, routes, and expenses.\n\nOnly your Administrator account (admin / admin123) will remain.\n\nType RESET to confirm:'
+      '⚠️ FACTORY RESET WARNING\n\nThis will permanently delete ALL products, customers, pre-orders, sales bills, payments, bank records, lorries, routes, and expenses.\n\nAdministrator accounts (with their current passwords) will remain; all other logins are removed.\n\nType RESET to confirm:'
     );
     if (typed === null) return;
     if (typed.trim().toUpperCase() !== 'RESET') {
@@ -380,7 +381,8 @@ export const Settings: React.FC = () => {
       driverName: lorry.driverName,
       driverPhone: lorry.driverPhone || '',
       routeId: lorry.routeId || '',
-      status: lorry.status || 'ACTIVE'
+      status: lorry.status || 'ACTIVE',
+      loginPin: ''
     });
     setLorryError(null);
   };
@@ -398,7 +400,8 @@ export const Settings: React.FC = () => {
       driverName: '',
       driverPhone: '',
       routeId: routes[0]?.id || '',
-      status: 'ACTIVE'
+      status: 'ACTIVE',
+      loginPin: ''
     });
     setLorryError(null);
   };
@@ -420,7 +423,8 @@ export const Settings: React.FC = () => {
           driverName: lorryForm.driverName,
           driverPhone: lorryForm.driverPhone,
           routeId: lorryForm.routeId || undefined,
-          status: lorryForm.status
+          status: lorryForm.status,
+          ...(lorryForm.loginPin ? { loginPin: lorryForm.loginPin } : {})
         });
       } else if (editingLorry) {
         await LorryService.update(editingLorry.id, {
@@ -428,7 +432,8 @@ export const Settings: React.FC = () => {
           driverName: lorryForm.driverName,
           driverPhone: lorryForm.driverPhone,
           routeId: lorryForm.routeId || undefined,
-          status: lorryForm.status
+          status: lorryForm.status,
+          ...(lorryForm.loginPin ? { loginPin: lorryForm.loginPin } : {})
         });
       }
 
@@ -591,6 +596,11 @@ export const Settings: React.FC = () => {
                     {lorry.driverPhone && (
                       <span className="text-slate-500 font-mono flex items-center gap-1 mt-0.5">
                         <Phone className="w-3 h-3 text-slate-400" /> {lorry.driverPhone}
+                      </span>
+                    )}
+                    {!lorry.hasLoginPin && (
+                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        No login PIN
                       </span>
                     )}
                   </div>
@@ -989,13 +999,13 @@ export const Settings: React.FC = () => {
                 </label>
                 <input
                   type="text"
-                  value={settings.adminCreditPasscode || '8888'}
+                  value={settings.adminCreditPasscode || ''}
                   onChange={(e) => setSettings({ ...settings, adminCreditPasscode: e.target.value })}
-                  placeholder="8888"
+                  placeholder="Set a passcode (not 8888)"
                   className="w-full bg-slate-50 border border-rose-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  Authorizes credit invoices for shops with overdue bills &gt; 30 days. Default: 8888.
+                  Authorizes credit invoices for shops with overdue bills &gt; 30 days. Until one is set, only an admin password can authorize.
                 </span>
               </div>
 
@@ -1225,6 +1235,27 @@ export const Settings: React.FC = () => {
                   onChange={(e) => setLorryForm({ ...lorryForm, driverPhone: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
+                  Driver Login PIN
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  placeholder={editingLorry?.hasLoginPin ? 'PIN is set: type a new one to change it' : '4 to 6 digits'}
+                  value={lorryForm.loginPin}
+                  onChange={(e) => setLorryForm({ ...lorryForm, loginPin: e.target.value.replace(/\D/g, '') })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-[0.3em] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <span className="text-[11px] text-slate-400 mt-1 block">
+                  {editingLorry?.hasLoginPin
+                    ? 'Leave blank to keep the current PIN. Changing it signs the lorry out of its devices.'
+                    : 'Required for the driver to log in to the Lorry app.'}
+                </span>
               </div>
 
               <div>

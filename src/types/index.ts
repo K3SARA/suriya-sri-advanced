@@ -14,6 +14,8 @@ export interface Lorry {
   id: string;
   vehicleNumber: string;
   driverName: string;
+  /** True when the admin has set a driver login PIN (the PIN itself is never sent). */
+  hasLoginPin?: boolean;
   driverPhone?: string | null;
   routeId?: string | null;
   route?: Route | null;
@@ -800,6 +802,10 @@ export interface User {
   username: string;
   fullName: string;
   role: 'ADMIN' | 'REP' | 'SUPPLIER' | 'LORRY';
+  /** Session token issued by the server at login (kept with the cached profile for offline use). */
+  authToken?: string;
+  /** Set when the account still uses a default password and must change it before continuing. */
+  mustChangePassword?: boolean;
   phone?: string | null;
   lorryId?: string | null;
   supplierId?: string | null;

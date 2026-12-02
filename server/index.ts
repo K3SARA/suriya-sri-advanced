@@ -4,8 +4,27 @@ import cors from 'cors';
 import * as path from 'path';
 import * as fs from 'fs';
 import { prisma } from './prisma';
+import {
+  hashSecret,
+  verifySecret,
+  credentialVersion,
+  issueToken,
+  readToken,
+  setSigningSecret,
+  isAuthReady,
+  generateSecret,
+  lockedMinutes,
+  recordFailure,
+  clearFailures,
+  DEFAULT_PASSWORDS
+} from './auth';
 
 const app = express();
+
+// Never send stored passwords or PIN hashes to clients, whatever object they are nested in.
+app.set('json replacer', (key: string, value: unknown) =>
+  key === 'password' || key === 'loginPin' ? undefined : value
+);
 const PORT = process.env.PORT || 4812;
 const HOST = process.env.HOST || '0.0.0.0';
 
@@ -116,8 +135,85 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ============================================================================
+// AUTHENTICATION GATE
+// Every /api route below requires a valid session token, except the login
+// endpoints. Health and live-sync events are registered above and stay public.
+// ============================================================================
+type AuthSession = { kind: 'user' | 'lorry'; id: string; role: string; mustChangePassword?: boolean };
+
+const PUBLIC_API_ROUTES = new Set(['POST /auth/login', 'POST /auth/lorry-login', 'GET /auth/lorries']);
+const ADMIN_ONLY_PREFIXES = ['/users', '/backup', '/database', '/bank', '/hr'];
+const SESSION_CACHE_MS = 30 * 1000;
+const sessionCache = new Map<string, { session: AuthSession; until: number }>();
+
+async function resolveSession(token: string): Promise<AuthSession | null> {
+  const cached = sessionCache.get(token);
+  if (cached && cached.until > Date.now()) return cached.session;
+
+  const payload = readToken(token);
+  if (!payload) return null;
+
+  let session: AuthSession | null = null;
+  if (payload.kind === 'user') {
+    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+    if (user && user.status === 'ACTIVE' && credentialVersion(user.password) === payload.v) {
+      session = { kind: 'user', id: user.id, role: user.role, mustChangePassword: user.mustChangePassword };
+    }
+  } else {
+    const lorry = await prisma.lorry.findUnique({ where: { id: payload.sub } });
+    if (lorry && lorry.loginPin && credentialVersion(lorry.loginPin) === payload.v) {
+      session = { kind: 'lorry', id: lorry.id, role: 'LORRY' };
+    }
+  }
+
+  if (session) {
+    if (sessionCache.size > 5000) sessionCache.clear();
+    sessionCache.set(token, { session, until: Date.now() + SESSION_CACHE_MS });
+  }
+  return session;
+}
+
+function isAdminOnlyRoute(method: string, routePath: string): boolean {
+  if (method === 'PUT' && routePath === '/settings') return true;
+  return ADMIN_ONLY_PREFIXES.some(prefix => routePath === prefix || routePath.startsWith(prefix + '/'));
+}
+
+app.use('/api', async (req, res, next) => {
+  if (req.method === 'OPTIONS' || PUBLIC_API_ROUTES.has(`${req.method} ${req.path}`)) return next();
+  if (!isAuthReady()) {
+    return res.status(503).json({ error: 'Server is starting up, please try again in a moment.' });
+  }
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const session = token ? await resolveSession(token) : null;
+    if (!session) {
+      return res.status(401).json({ error: 'Your session has expired. Please log in again.', code: 'AUTH_REQUIRED' });
+    }
+    // An account still on a default password may do nothing but change it.
+    if (session.mustChangePassword && !(req.method === 'POST' && req.path === '/auth/change-password')) {
+      return res.status(403).json({ error: 'Please change the default password first.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
+    if (isAdminOnlyRoute(req.method, req.path) && session.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an administrator can do this.', code: 'ADMIN_ONLY' });
+    }
+    res.locals.auth = session;
+    next();
+  } catch (err) {
+    console.error('[Auth] Session check failed:', err);
+    res.status(500).json({ error: 'Could not verify your session.' });
+  }
+});
+
 // System Settings Helper & Defaults
-const SETTINGS_FILE = path.join(__dirname, '../settings.json');
+// Settings live in the database (AppConfig "settings") so they survive Railway
+// redeploys and work inside the packaged desktop app. A legacy settings.json is
+// imported once on first start.
+const LEGACY_SETTINGS_FILE = path.join(__dirname, '../settings.json');
+const SETTINGS_CONFIG_KEY = 'settings';
+// Passcodes that must never authorise a credit override (old shipped default).
+const BLOCKED_CREDIT_PASSCODES = new Set(['', '8888']);
 
 const defaultSettings = {
   companyName: 'Suriya Sri Holdings',
@@ -130,28 +226,52 @@ const defaultSettings = {
   defaultCurrency: 'LKR',
   defaultCreditLimit: 50000,
   lowStockThreshold: 10,
-  adminCreditPasscode: '8888',
+  adminCreditPasscode: '',
   maxCreditDays: 30
 };
 
+let settingsCache: Record<string, any> = {};
+
 function getSettings() {
-  try {
-    if (fs.existsSync(SETTINGS_FILE)) {
-      const data = fs.readFileSync(SETTINGS_FILE, 'utf-8');
-      return { ...defaultSettings, ...JSON.parse(data) };
-    }
-  } catch (err) {
-    console.error('Error reading settings file:', err);
-  }
-  return defaultSettings;
+  return { ...defaultSettings, ...settingsCache };
 }
 
 function saveSettings(settings: any) {
-  try {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Error writing settings file:', err);
+  settingsCache = { ...settings };
+  const value = JSON.stringify(settingsCache);
+  prisma.appConfig
+    .upsert({ where: { key: SETTINGS_CONFIG_KEY }, update: { value }, create: { key: SETTINGS_CONFIG_KEY, value } })
+    .catch(err => console.error('Error saving settings to database:', err));
+}
+
+async function loadSettingsFromDatabase() {
+  const row = await prisma.appConfig.findUnique({ where: { key: SETTINGS_CONFIG_KEY } });
+  if (row) {
+    settingsCache = JSON.parse(row.value);
+    return;
   }
+  if (fs.existsSync(LEGACY_SETTINGS_FILE)) {
+    try {
+      settingsCache = JSON.parse(fs.readFileSync(LEGACY_SETTINGS_FILE, 'utf-8'));
+      console.log('[System Init] Imported settings.json into the database.');
+    } catch (err) {
+      console.error('Error reading legacy settings file:', err);
+    }
+  }
+  saveSettings(settingsCache);
+}
+
+async function initAuthSecret() {
+  const fromEnv = (process.env.AUTH_SECRET || '').trim();
+  if (fromEnv.length >= 32) {
+    setSigningSecret(fromEnv);
+    return;
+  }
+  let row = await prisma.appConfig.findUnique({ where: { key: 'authSecret' } });
+  if (!row) {
+    row = await prisma.appConfig.create({ data: { key: 'authSecret', value: generateSecret() } });
+  }
+  setSigningSecret(row.value);
 }
 
 // Helper: Calculate Customer Credit Risk, Average Days to Pay & Aging
@@ -282,7 +402,86 @@ function computeCustomerCreditRisk(
   };
 }
 
-// Passcode verification helper: checks master PIN (default 8888) or any active ADMIN user password
+class PaymentRejectedError extends Error {}
+
+// Next number in a sequence such as ORD-20261202-0007 or SUP-012: one more than the highest
+// number already used with that prefix (not a count of rows), so deleting a record can never
+// make a later record reuse an existing number. Inside a transaction, pass the tx model.
+async function nextSequence(
+  model: { findMany: (args: any) => Promise<any[]> },
+  field: string,
+  prefix: string,
+  width: number
+): Promise<string> {
+  const rows = await model.findMany({ where: { [field]: { startsWith: prefix } }, select: { [field]: true } });
+  let max = 0;
+  for (const row of rows) {
+    const num = parseInt(String(row[field]).slice(prefix.length), 10);
+    if (Number.isFinite(num) && num > max) max = num;
+  }
+  return `${prefix}${String(max + 1).padStart(width, '0')}`;
+}
+
+// Next free receipt number for a day: RCPT-YYYYMMDD-0001, -0002, ...
+// Based on the highest number already used (not a count), so deleting a receipt can never
+// cause a later receipt to reuse an existing number. Call inside the transaction that creates it.
+async function nextReceiptNumber(db: { customerPayment: typeof prisma.customerPayment }, dateStr: string): Promise<string> {
+  const prefix = `RCPT-${dateStr}-`;
+  const latest = await db.customerPayment.findFirst({
+    where: { receiptNumber: { startsWith: prefix } },
+    orderBy: { receiptNumber: 'desc' },
+    select: { receiptNumber: true }
+  });
+  const last = latest ? parseInt(latest.receiptNumber.slice(prefix.length), 10) || 0 : 0;
+  return `${prefix}${String(last + 1).padStart(4, '0')}`;
+}
+
+// Re-run an operation when two requests picked the same new number at the same moment
+// (unique constraint P2002) or the database reported a write conflict (P2034).
+async function retryOnNumberConflict<T>(operation: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (err: any) {
+      if ((err?.code === 'P2002' || err?.code === 'P2034') && attempt < attempts) {
+        await new Promise(resolve => setTimeout(resolve, 20 + Math.random() * 80));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+// How many units of a product a customer can still return: everything bought on
+// non-cancelled bills (free-issue units excluded) minus everything already returned.
+async function remainingReturnableQty(
+  db: { orderItem: typeof prisma.orderItem; orderReturn: typeof prisma.orderReturn },
+  customerId: string,
+  productId: string
+): Promise<number> {
+  const [bought, returned] = await Promise.all([
+    db.orderItem.aggregate({
+      where: { productId, order: { customerId, status: { not: 'CANCELLED' } } },
+      _sum: { quantity: true }
+    }),
+    db.orderReturn.aggregate({
+      where: { productId, order: { customerId, status: { not: 'CANCELLED' } } },
+      _sum: { quantity: true }
+    })
+  ]);
+  return Math.max(0, (bought._sum.quantity || 0) - (returned._sum.quantity || 0));
+}
+
+// Amount actually paid on a bill: cash handed over above the bill total is change given back,
+// not payment, so it is capped at the bill total. Blank, invalid or negative amounts count as 0.
+function paidOnBill(rawCash: unknown, netTotal: number): number {
+  const cash = typeof rawCash === 'number' ? rawCash : parseFloat(String(rawCash ?? ''));
+  if (!Number.isFinite(cash) || cash <= 0) return 0;
+  return Math.min(cash, netTotal);
+}
+
+// Passcode verification helper: checks the master credit passcode set in Settings
+// (the old default 8888 is refused) or any active ADMIN user's password.
 async function verifyAdminCreditPasscode(passcode: string | undefined): Promise<{ authorized: boolean; authorizedBy?: string; name?: string }> {
   if (!passcode || typeof passcode !== 'string') {
     return { authorized: false };
@@ -291,19 +490,14 @@ async function verifyAdminCreditPasscode(passcode: string | undefined): Promise<
   if (!clean) return { authorized: false };
 
   const settings = getSettings();
-  const masterPin = String(settings.adminCreditPasscode || '8888').trim();
+  const masterPin = String(settings.adminCreditPasscode || '').trim();
 
-  if (clean === masterPin) {
+  if (!BLOCKED_CREDIT_PASSCODES.has(masterPin) && clean === masterPin) {
     return { authorized: true, authorizedBy: 'MASTER_PIN', name: 'Master PIN Override' };
   }
 
-  const adminUser = await prisma.user.findFirst({
-    where: {
-      role: 'ADMIN',
-      status: 'ACTIVE',
-      password: clean
-    }
-  });
+  const admins = await prisma.user.findMany({ where: { role: 'ADMIN', status: 'ACTIVE' } });
+  const adminUser = admins.find(a => !DEFAULT_PASSWORDS.has(clean) && verifySecret(clean, a.password).ok);
 
   if (adminUser) {
     return { authorized: true, authorizedBy: 'ADMIN_USER', name: adminUser.fullName || adminUser.username };
@@ -475,8 +669,14 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
 
     const cleanUsername = String(username).trim();
     const cleanPassword = String(password).trim();
+    const lockKey = `user:${cleanUsername.toLowerCase()}`;
 
-    const user = await prisma.user.findFirst({
+    const locked = lockedMinutes(lockKey);
+    if (locked > 0) {
+      return res.status(429).json({ error: `Too many wrong attempts. Try again in ${locked} minute(s).` });
+    }
+
+    let user = await prisma.user.findFirst({
       where: {
         username: { equals: cleanUsername },
         status: 'ACTIVE'
@@ -491,16 +691,31 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       }
     });
 
-    if (!user || user.password !== cleanPassword) {
+    const check = user ? verifySecret(cleanPassword, user.password) : { ok: false, legacy: false };
+    if (!user || !check.ok) {
+      recordFailure(lockKey);
       return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    clearFailures(lockKey);
+
+    // Upgrade legacy plain-text passwords to a hash; force a change if it is a known default.
+    const mustChangePassword = user.mustChangePassword || DEFAULT_PASSWORDS.has(cleanPassword);
+    if (check.legacy || mustChangePassword !== user.mustChangePassword) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { password: hashSecret(cleanPassword), mustChangePassword },
+        include: { lorry: { include: { route: true } }, supplier: true }
+      });
     }
 
     return res.json({
+      token: issueToken({ kind: 'user', sub: user.id, v: credentialVersion(user.password) }),
       user: {
         id: user.id,
         username: user.username,
         fullName: user.fullName,
         role: user.role, // 'ADMIN' | 'REP' | 'SUPPLIER'
+        mustChangePassword: user.mustChangePassword,
         phone: user.phone,
         lorryId: user.lorryId,
         supplierId: user.supplierId,
@@ -525,6 +740,96 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[API Auth] Login error:', err);
     return res.status(500).json({ error: 'Authentication failed' });
+  }
+});
+
+// Lorry picker for the Lorry login screen (public: only what the picker needs)
+app.get('/api/auth/lorries', async (_req: Request, res: Response) => {
+  try {
+    const lorries = await prisma.lorry.findMany({ orderBy: { vehicleNumber: 'asc' } });
+    res.json(
+      lorries.map(l => ({ id: l.id, vehicleNumber: l.vehicleNumber, driverName: l.driverName, hasPin: Boolean(l.loginPin) }))
+    );
+  } catch (err: any) {
+    res.status(500).json({ error: 'Could not load lorries' });
+  }
+});
+
+// Lorry driver login with the lorry's PIN (set by the admin in Fleet & Settings)
+app.post('/api/auth/lorry-login', async (req: Request, res: Response) => {
+  try {
+    const lorryId = String(req.body?.lorryId || '');
+    const pin = String(req.body?.pin || '').trim();
+    if (!lorryId || !pin) {
+      return res.status(400).json({ error: 'Select a lorry and enter its PIN.' });
+    }
+    const lockKey = `lorry:${lorryId}`;
+    const locked = lockedMinutes(lockKey);
+    if (locked > 0) {
+      return res.status(429).json({ error: `Too many wrong PINs. Try again in ${locked} minute(s).` });
+    }
+    const lorry = await prisma.lorry.findUnique({ where: { id: lorryId }, include: { route: true } });
+    if (!lorry || !lorry.loginPin) {
+      return res.status(403).json({ error: 'This lorry has no login PIN yet. Ask the admin to set one in Fleet & Settings.' });
+    }
+    if (!verifySecret(pin, lorry.loginPin).ok) {
+      recordFailure(lockKey);
+      return res.status(401).json({ error: 'Wrong PIN for this lorry.' });
+    }
+    clearFailures(lockKey);
+    return res.json({
+      token: issueToken({ kind: 'lorry', sub: lorry.id, v: credentialVersion(lorry.loginPin) }),
+      user: {
+        id: `lorry-${lorry.id}`,
+        username: lorry.vehicleNumber,
+        fullName: lorry.driverName,
+        role: 'LORRY',
+        status: 'ACTIVE',
+        lorryId: lorry.id,
+        lorry: {
+          id: lorry.id,
+          vehicleNumber: lorry.vehicleNumber,
+          driverName: lorry.driverName,
+          routeId: lorry.routeId,
+          routeName: lorry.route?.name || 'Assigned Route',
+          routeCode: lorry.route?.code || ''
+        }
+      }
+    });
+  } catch (err: any) {
+    console.error('[API Auth] Lorry login error:', err);
+    return res.status(500).json({ error: 'Authentication failed' });
+  }
+});
+
+// Change own password (also clears the forced change after first login)
+app.post('/api/auth/change-password', async (req: Request, res: Response) => {
+  try {
+    const session = res.locals.auth as AuthSession;
+    if (session.kind !== 'user') {
+      return res.status(400).json({ error: 'Lorry logins use a PIN set by the admin.' });
+    }
+    const currentPassword = String(req.body?.currentPassword || '').trim();
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    if (DEFAULT_PASSWORDS.has(newPassword) || newPassword === currentPassword) {
+      return res.status(400).json({ error: 'Choose a new password that is different from the old one.' });
+    }
+    const user = await prisma.user.findUnique({ where: { id: session.id } });
+    if (!user || !verifySecret(currentPassword, user.password).ok) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashSecret(newPassword), mustChangePassword: false }
+    });
+    sessionCache.clear();
+    return res.json({ success: true, token: issueToken({ kind: 'user', sub: updated.id, v: credentialVersion(updated.password) }) });
+  } catch (err: any) {
+    console.error('[API Auth] Change password error:', err);
+    return res.status(500).json({ error: 'Could not change password' });
   }
 });
 
@@ -599,7 +904,7 @@ app.post('/api/users', async (req: Request, res: Response) => {
     const user = await prisma.user.create({
       data: {
         username: String(username).trim(),
-        password: String(password).trim(),
+        password: hashSecret(String(password).trim()),
         fullName: String(fullName).trim(),
         role: validRole,
         phone: phone ? String(phone).trim() : null,
@@ -637,7 +942,11 @@ app.put('/api/users/:id', async (req: Request, res: Response) => {
     const { password, fullName, role, phone, lorryId, supplierId, status, monthlyTarget, dailyTarget, targetNewClients } = req.body;
 
     const data: any = {};
-    if (password) data.password = String(password).trim();
+    if (password) {
+      data.password = hashSecret(String(password).trim());
+      data.mustChangePassword = false;
+      sessionCache.clear();
+    }
     if (fullName) data.fullName = String(fullName).trim();
     if (role) data.role = role === 'ADMIN' ? 'ADMIN' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP');
     if (phone !== undefined) data.phone = phone ? String(phone).trim() : null;
@@ -1228,8 +1537,7 @@ async function getOrLinkRepEmployee(userId?: string, lorryId?: string) {
       }
     }
 
-    const count = await prisma.employee.count();
-    const empNum = `EMP-${String(count + 1).padStart(3, '0')}`;
+    const empNum = await generateNextEmployeeNumber();
 
     employee = await prisma.employee.create({
       data: {
@@ -1297,8 +1605,7 @@ async function getOrLinkDriverEmployee(lorryId?: string): Promise<any> {
 
   // 4. Auto-create Driver Employee if still none exists
   if (!driverEmployee) {
-    const count = await prisma.employee.count();
-    const empNum = `DRV-${String(count + 1).padStart(3, '0')}`;
+    const empNum = await nextSequence(prisma.employee, 'employeeNumber', 'DRV-', 3);
     driverEmployee = await prisma.employee.create({
       data: {
         employeeNumber: empNum,
@@ -1850,7 +2157,8 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
     const filename = `distributor_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`;
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Type', 'application/json');
-    return res.json(backupPayload);
+    // Sent without the global JSON replacer so stored password hashes survive a restore.
+    return res.send(JSON.stringify(backupPayload));
   } catch (err: any) {
     console.error('[Backup Export Error]', err);
     return res.status(500).json({ error: 'Failed to generate backup: ' + err.message });
@@ -2643,6 +2951,9 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
   try {
     await prisma.$transaction(async (tx) => {
+      // Keep administrator accounts (and their passwords); remove every other login.
+      await tx.user.deleteMany({ where: { role: { not: 'ADMIN' } } });
+      await tx.user.updateMany({ data: { lorryId: null, supplierId: null } });
       await tx.billPaymentAllocation.deleteMany();
       await tx.customerPayment.deleteMany();
       await tx.customerBottleTransaction.deleteMany();
@@ -2676,23 +2987,14 @@ app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
       await tx.product.deleteMany();
       await tx.supplier.deleteMany();
       await tx.employee.deleteMany();
-      await tx.user.deleteMany();
       await tx.lorry.deleteMany();
       await tx.route.deleteMany();
-
-      await tx.user.create({
-        data: {
-          username: 'admin',
-          password: 'admin123',
-          fullName: 'Administrator',
-          role: 'ADMIN'
-        }
-      });
     });
+    sessionCache.clear();
 
     return res.json({
       success: true,
-      message: 'All data wiped successfully. App has been reset to a fresh state (Admin login: admin / admin123).'
+      message: 'All data wiped successfully. Administrator accounts were kept; all other logins were removed.'
     });
   } catch (err: any) {
     console.error('[Database Wipe Error]', err);
@@ -3295,8 +3597,7 @@ app.post('/api/suppliers', async (req: Request, res: Response) => {
 
     let supplierCode = code?.trim()?.toUpperCase();
     if (!supplierCode) {
-      const count = await prisma.supplier.count();
-      supplierCode = `SUP-${String(count + 1).padStart(3, '0')}`;
+      supplierCode = await nextSequence(prisma.supplier, 'code', 'SUP-', 3);
     }
 
     const supplier = await prisma.supplier.create({
@@ -3460,8 +3761,8 @@ app.post('/api/purchase-orders', async (req: Request, res: Response) => {
       const validItems = [];
 
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         const cost = parseFloat(item.costPrice);
 
         if (qty <= 0 && freeQty <= 0) continue;
@@ -3490,14 +3791,7 @@ app.post('/api/purchase-orders', async (req: Request, res: Response) => {
 
       // Auto-generate PO / GRN number
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.purchaseOrder.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0))
-          }
-        }
-      });
-      const orderNumber = `GRN-${dateStr}-${String(countToday + 1).padStart(4, '0')}`;
+      const orderNumber = await nextSequence(tx.purchaseOrder, 'orderNumber', `GRN-${dateStr}-`, 4);
 
       // 1. Create Purchase Order / GRN
       const createdPO = await tx.purchaseOrder.create({
@@ -4121,7 +4415,7 @@ app.get('/api/lorries', async (_req: Request, res: Response) => {
       },
       orderBy: { vehicleNumber: 'asc' }
     });
-    res.json(lorries);
+    res.json(lorries.map(l => ({ ...l, hasLoginPin: Boolean(l.loginPin) })));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -4154,12 +4448,25 @@ app.get('/api/lorries/:id', async (req: Request, res: Response) => {
 });
 
 // Create a new Lorry
+// Lorry login PIN: 4-6 digits, stored hashed. Only an admin may set or change it.
+function parseLoginPinInput(rawPin: unknown, res: Response): { pinHash?: string | null; error?: string } {
+  if (rawPin === undefined || rawPin === null || String(rawPin).trim() === '') return {};
+  if ((res.locals.auth as AuthSession | undefined)?.role !== 'ADMIN') {
+    return { error: 'Only an administrator can set a lorry PIN.' };
+  }
+  const pin = String(rawPin).trim();
+  if (!/^\d{4,6}$/.test(pin)) return { error: 'Lorry PIN must be 4 to 6 digits.' };
+  return { pinHash: hashSecret(pin) };
+}
+
 app.post('/api/lorries', async (req: Request, res: Response) => {
   try {
     const { vehicleNumber, driverName, driverPhone, routeId, status } = req.body;
     if (!vehicleNumber || !driverName) {
       return res.status(400).json({ error: 'Vehicle number and Driver name are required.' });
     }
+    const pinInput = parseLoginPinInput(req.body.loginPin, res);
+    if (pinInput.error) return res.status(400).json({ error: pinInput.error });
 
     const lorry = await prisma.lorry.create({
       data: {
@@ -4167,7 +4474,8 @@ app.post('/api/lorries', async (req: Request, res: Response) => {
         driverName: driverName.trim(),
         driverPhone: driverPhone?.trim() || null,
         routeId: routeId || null,
-        status: status || 'ACTIVE'
+        status: status || 'ACTIVE',
+        loginPin: pinInput.pinHash || null
       },
       include: { route: true }
     });
@@ -4201,6 +4509,12 @@ app.put('/api/lorries/:id', async (req: Request, res: Response) => {
     }
     if (status !== undefined) {
       data.status = status;
+    }
+    const pinInput = parseLoginPinInput(req.body.loginPin, res);
+    if (pinInput.error) return res.status(400).json({ error: pinInput.error });
+    if (pinInput.pinHash) {
+      data.loginPin = pinInput.pinHash;
+      sessionCache.clear();
     }
 
     const updated = await prisma.lorry.update({
@@ -4543,14 +4857,7 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
 
       // Generate Loading Number (e.g. LOAD-20261030-001)
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.lorryLoading.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0))
-          }
-        }
-      });
-      const loadingNumber = `LOAD-${todayStr}-${(countToday + 1).toString().padStart(3, '0')}`;
+      const loadingNumber = await nextSequence(tx.lorryLoading, 'loadingNumber', `LOAD-${todayStr}-`, 3);
 
       // Check warehouse stock availability (respecting stock reserved for PENDING pre-orders)
       const loadProductIds = items.map((i: any) => i.productId).filter(Boolean);
@@ -4567,8 +4874,8 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
       }
 
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         if (qty <= 0 && freeQty <= 0) continue;
 
         const product = await tx.product.findUniqueOrThrow({ where: { id: item.productId } });
@@ -4601,8 +4908,8 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
 
       // Transfer stock from warehouse to lorry
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         if (qty <= 0 && freeQty <= 0) continue;
 
         totalLoadedUnits += (qty + freeQty);
@@ -4718,8 +5025,8 @@ app.post('/api/lorries/:id/unload', async (req: Request, res: Response) => {
 
       // Verify lorry stock availability for all requested items
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         if (qty <= 0 && freeQty <= 0) continue;
 
         const lorryStock = await tx.lorryStock.findUnique({
@@ -4757,8 +5064,8 @@ app.post('/api/lorries/:id/unload', async (req: Request, res: Response) => {
       let totalUnloadedUnits = 0;
 
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         if (qty <= 0 && freeQty <= 0) continue;
 
         totalUnloadedUnits += (qty + freeQty);
@@ -4983,7 +5290,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
   const {
     paperBillNumber,
     customerId,
-    items,
+    items: rawItems,
     returnItems,
     paymentMethod, // CASH, CREDIT, CHEQUE
     cashReceived,
@@ -4995,6 +5302,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
     latitude,
     longitude
   } = req.body;
+  const items: any[] = Array.isArray(rawItems) ? rawItems : [];
 
   if (!customerId || ((!Array.isArray(items) || items.length === 0) && (!Array.isArray(returnItems) || returnItems.length === 0))) {
     return res.status(400).json({ error: 'Customer and at least one bill item or return item are required.' });
@@ -5026,8 +5334,10 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
     }
   }
 
-  // 2. Rapid Duplicate Protection: prevent identical duplicate bills within 20 seconds
-  try {
+  // 2. Rapid Duplicate Protection: a double-tap re-sends the SAME bill within 20 seconds.
+  // Only bills with identical contents are treated as duplicates; bills that carry their
+  // own paper/offline bill number are already covered by check 1 and are never merged here.
+  if (!cleanPaperBill) try {
     const twentySecsAgo = new Date(Date.now() - 20000);
     const recentOrders = await prisma.order.findMany({
       where: {
@@ -5046,9 +5356,23 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
     });
 
     if (recentOrders.length > 0) {
-      const incomingItemCount = Array.isArray(items) ? items.length : 0;
+      const signature = (lines: string[]) => lines.sort().join('|');
+      const incomingSignature = signature([
+        ...(Array.isArray(items) ? items : [])
+          .map((i: any) => ({ p: i.productId, q: parseInt(i.quantity, 10) || 0, f: parseInt(i.freeQuantity, 10) || 0 }))
+          .filter(i => i.q > 0 || i.f > 0)
+          .map(i => `I:${i.p}:${i.q}:${i.f}`),
+        ...(Array.isArray(returnItems) ? returnItems : [])
+          .map((r: any) => ({ p: r.productId, q: parseInt(r.quantity, 10) || 0, t: r.returnType === 'RESALE' ? 'RESALE' : 'DAMAGE' }))
+          .filter(r => r.q > 0)
+          .map(r => `R:${r.p}:${r.q}:${r.t}`)
+      ]);
       for (const ro of recentOrders) {
-        if (ro.items.length === incomingItemCount) {
+        const existingSignature = signature([
+          ...ro.items.map(i => `I:${i.productId}:${i.quantity}:${i.freeQuantity || 0}`),
+          ...ro.returns.map(r => `R:${r.productId}:${r.quantity}:${r.returnType}`)
+        ]);
+        if (existingSignature === incomingSignature) {
           console.log(`[Idempotency] Rapid duplicate bill detected within 20s for customer ${customerId} on lorry ${lorryId}. Returning existing order ${ro.orderNumber}.`);
           return res.json(ro);
         }
@@ -5059,7 +5383,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
   }
 
   try {
-    const orderResult = await prisma.$transaction(async (tx) => {
+    const orderResult = await retryOnNumberConflict(() => prisma.$transaction(async (tx) => {
       // Internal transaction idempotency safeguard
       if (cleanPaperBill) {
         const existingInTx = await tx.order.findFirst({
@@ -5104,8 +5428,8 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 
       // Validate Lorry floating inventory
       for (const item of items) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         if (qty <= 0 && freeQty <= 0) continue;
 
         const totalNeeded = qty + freeQty;
@@ -5146,6 +5470,11 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         const rawItemGross = itemUnitPrice * qty;
         if (itemDiscountPercent > 0 && itemDiscountAmount === 0) {
           itemDiscountAmount = (rawItemGross * itemDiscountPercent) / 100;
+        }
+        if (itemDiscountPercent > 100 || itemDiscountAmount > rawItemGross + 0.005) {
+          throw new Error(
+            `Discount on "${product.name}" (Rs. ${itemDiscountAmount.toLocaleString()}) is more than its line total (Rs. ${rawItemGross.toLocaleString()}). Please correct the discount.`
+          );
         }
 
         const lineTotal = Math.max(0, rawItemGross - itemDiscountAmount);
@@ -5199,6 +5528,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
       // Process Returns & Damages
       let returnAmount = 0;
       const orderReturnsToCreate: any[] = [];
+      const returnedOnThisBill = new Map<string, number>();
       if (Array.isArray(returnItems) && returnItems.length > 0) {
         for (const ret of returnItems) {
           const retQty = parseInt(ret.quantity, 10) || 0;
@@ -5206,20 +5536,18 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 
           const retProduct = await tx.product.findUniqueOrThrow({ where: { id: ret.productId } });
 
-          // STRICT CHECK: Customer must have purchased this product in a completed bill
+          // STRICT CHECK: a customer can only return what they bought (minus earlier returns,
+          // including earlier lines of this same bill)
           if (customer && customer.code !== 'WALK-IN') {
-            const purchasedRecord = await tx.orderItem.findFirst({
-              where: {
-                productId: ret.productId,
-                order: {
-                  customerId: customer.id,
-                  status: { not: 'CANCELLED' }
-                }
-              }
-            });
-            if (!purchasedRecord) {
-              throw new Error(`Cannot return "${retProduct.name}": ${customer.name} has no completed purchase bill records for this product.`);
+            const alreadyOnThisBill = returnedOnThisBill.get(ret.productId) || 0;
+            const returnable = (await remainingReturnableQty(tx, customer.id, ret.productId)) - alreadyOnThisBill;
+            if (returnable <= 0) {
+              throw new Error(`Cannot return "${retProduct.name}": ${customer.name} has no bought units of this product left to return.`);
             }
+            if (retQty > returnable) {
+              throw new Error(`Cannot return ${retQty} "${retProduct.name}": ${customer.name} can return at most ${returnable} (bought minus already returned).`);
+            }
+            returnedOnThisBill.set(ret.productId, alreadyOnThisBill + retQty);
           }
           const retUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
             ? parseFloat(ret.unitPrice)
@@ -5274,6 +5602,10 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
       }
 
       // Calculations: allow custom discountAmount/discountPercentage or fall back to customer profile discount
+      if (orderItemsToCreate.length === 0 && orderReturnsToCreate.length === 0) {
+        throw new Error('This bill has no items: enter a quantity above 0 for at least one product or return.');
+      }
+
       const reqDiscountAmount = req.body.discountAmount !== undefined ? parseFloat(req.body.discountAmount) : null;
       const reqDiscountPercent = req.body.discountPercentage !== undefined ? parseFloat(req.body.discountPercentage) : null;
 
@@ -5292,6 +5624,11 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         billDiscountAmount = (subtotalAfterItemDiscounts * finalDiscountPercentage) / 100;
       }
 
+      if (billDiscountAmount > subtotalAfterItemDiscounts + 0.005) {
+        throw new Error(
+          `Bill discount (Rs. ${billDiscountAmount.toLocaleString()}) is more than the bill total after item discounts (Rs. ${subtotalAfterItemDiscounts.toLocaleString()}). Please correct the discount.`
+        );
+      }
       const totalDiscountAmount = totalItemDiscounts + billDiscountAmount;
 
       const reqAppliedCredit = req.body.appliedCreditAmount !== undefined ? parseFloat(req.body.appliedCreditAmount) : 0;
@@ -5306,7 +5643,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
       const isCheque = paymentMethod === 'CHEQUE';
       const paidAmount = isCheque
         ? netTotal
-        : parseFloat(cashReceived !== undefined ? cashReceived : (paymentMethod === 'CASH' ? netTotal : 0));
+        : paidOnBill(cashReceived !== undefined ? cashReceived : (paymentMethod === 'CASH' ? netTotal : 0), netTotal);
       const paymentStatus = paidAmount >= netTotal ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID');
       const balanceAmount = Math.max(0, netTotal - paidAmount);
 
@@ -5356,20 +5693,10 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 
       // Order number
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.order.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0))
-          }
-        }
-      });
       const isPureReturn = (!Array.isArray(items) || items.length === 0) && returnAmount > 0;
       const isExchangeOrder = Boolean(req.body.isExchangeOrder) || ((Array.isArray(items) && items.length > 0) && (Array.isArray(returnItems) && returnItems.length > 0));
-      const orderNumber = isPureReturn
-        ? `RET-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`
-        : (isExchangeOrder
-          ? `EXC-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`
-          : `ORD-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`);
+      const orderPrefix = isPureReturn ? 'RET' : (isExchangeOrder ? 'EXC' : 'ORD');
+      const orderNumber = await nextSequence(tx.order, 'orderNumber', `${orderPrefix}-${todayStr}-`, 4);
 
       // 3. Create Order
       const newOrder = await tx.order.create({
@@ -5432,10 +5759,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         startOfToday.setHours(0, 0, 0, 0);
         const endOfToday = new Date();
         endOfToday.setHours(23, 59, 59, 999);
-        const countTodayRcpt = await tx.customerPayment.count({
-          where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-        });
-        const rcptNum = `RCPT-${todayStr}-${(countTodayRcpt + 1).toString().padStart(4, '0')}`;
+        const rcptNum: string = await nextReceiptNumber(tx, todayStr);
 
         const chqPayment = await tx.customerPayment.create({
           data: {
@@ -5556,10 +5880,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
           const applyAmt = Math.min(prevPayAmount, currentBal);
           if (applyAmt <= 0) continue;
 
-          const countTodayRcpt = await tx.customerPayment.count({
-            where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-          });
-          const rcptNum: string = `RCPT-${todayStr}-${(countTodayRcpt + settledReceipts.length + 1).toString().padStart(4, '0')}`;
+          const rcptNum: string = await nextReceiptNumber(tx, todayStr);
 
           const prevMethod = prevBill.paymentMethod || 'CASH';
 
@@ -5748,7 +6069,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         previousBillsSettled: settledReceipts,
         totalPreviousBillCollected
       };
-    });
+    }));
 
     res.status(201).json(orderResult);
   } catch (error: any) {
@@ -5777,15 +6098,51 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
         where: { id: loadingId },
         include: { items: { include: { product: true } } }
       });
+      if (loading.lorryId !== lorryId) {
+        throw new Error('This loading sheet belongs to a different lorry.');
+      }
+
+      // Claim the loading sheet first: if it is already settled (or another settlement of it
+      // is running at the same moment) nothing is changed, so stock can never be returned twice.
+      const claim = await tx.lorryLoading.updateMany({
+        where: { id: loadingId, status: { not: 'SETTLED' } },
+        data: { status: 'SETTLED', settledAt: new Date() }
+      });
+      if (claim.count === 0) {
+        throw new Error(`Loading ${loading.loadingNumber} is already settled. Nothing was changed.`);
+      }
 
       let totalReturned = 0;
       let totalReturnedFree = 0;
 
       // Process each returned product
       for (const ret of returns || []) {
-        const returnQty = parseInt(ret.returnedQty, 10) || 0;
-        const returnFreeQty = parseInt(ret.returnedFreeQty, 10) || 0;
-        if (returnQty < 0 && returnFreeQty < 0) continue;
+        const enteredRegular = Math.max(0, parseInt(ret.returnedQty, 10) || 0);
+        const enteredFree = Math.max(0, parseInt(ret.returnedFreeQty, 10) || 0);
+
+        // A lorry can only hand back what it is carrying: protects the warehouse from typos.
+        const onLorry = await tx.lorryStock.findUnique({
+          where: { lorryId_productId: { lorryId, productId: ret.productId } },
+          include: { product: true }
+        });
+        const regularOnLorry = Math.max(0, onLorry?.quantity || 0);
+        const freeOnLorry = Math.max(0, onLorry?.freeQuantity || 0);
+        const enteredTotal = enteredRegular + enteredFree;
+        if (enteredTotal > regularOnLorry + freeOnLorry) {
+          const name = onLorry?.product?.name || 'this product';
+          throw new Error(
+            `Cannot return ${enteredTotal} "${name}": the lorry is only carrying ${regularOnLorry + freeOnLorry} ` +
+            `(${regularOnLorry} regular + ${freeOnLorry} free). Please recount and correct it.`
+          );
+        }
+        // Split the returned total the same way the lorry actually holds it (regular vs free issue),
+        // so free-issue stock never comes back to the warehouse as sellable stock or vice versa.
+        let returnQty = Math.min(enteredRegular, regularOnLorry);
+        let returnFreeQty = enteredTotal - returnQty;
+        if (returnFreeQty > freeOnLorry) {
+          returnFreeQty = freeOnLorry;
+          returnQty = enteredTotal - returnFreeQty;
+        }
 
         totalReturned += Math.max(0, returnQty);
         totalReturnedFree += Math.max(0, returnFreeQty);
@@ -5972,8 +6329,8 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
 
       // 1. Verify forward stock (From -> To)
       for (const item of forwardItems) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         const available = fromStockMap.get(item.productId);
         const availQty = available?.quantity || 0;
         const availFreeQty = available?.freeQuantity || 0;
@@ -5991,8 +6348,8 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
 
       // 2. Verify reverse stock (To -> From Exchange)
       for (const item of reverseItems) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         const available = toStockMap.get(item.productId);
         const availQty = available?.quantity || 0;
         const availFreeQty = available?.freeQuantity || 0;
@@ -6010,10 +6367,7 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
 
       // Generate Transfer Number (e.g. TRF-20261120-001)
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.lorryStockTransfer.count({
-        where: { createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }
-      });
-      const transferNumber = `TRF-${dateStr}-${(countToday + 1).toString().padStart(3, '0')}`;
+      const transferNumber = await nextSequence(tx.lorryStockTransfer, 'transferNumber', `TRF-${dateStr}-`, 3);
 
       // Create Transfer Header Record
       const transfer = await tx.lorryStockTransfer.create({
@@ -6040,8 +6394,8 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
 
       // 3. Apply Forward Transfers (fromLorry -> toLorry)
       for (const item of forwardItems) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
 
         // Decrement From Lorry
         await tx.lorryStock.update({
@@ -6147,8 +6501,8 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
 
       // 4. Apply Reverse Exchange Transfers (toLorry -> fromLorry)
       for (const item of reverseItems) {
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
 
         // Decrement To Lorry
         await tx.lorryStock.update({
@@ -6425,8 +6779,7 @@ app.post('/api/customers', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Name, Phone, and Delivery Address are required.' });
     }
 
-    const count = await prisma.customer.count();
-    const code = `CUST-${(count + 1).toString().padStart(3, '0')}`;
+    const code = await nextSequence(prisma.customer, 'code', 'CUST-', 3);
 
     const customer = await prisma.customer.create({
       data: {
@@ -6817,26 +7170,29 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
       include: { route: true }
     });
 
-    // Generate unique receipt number: RCPT-YYYYMMDD-XXXX
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-    const startOfToday = new Date(today);
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date(today);
-    endOfToday.setHours(23, 59, 59, 999);
+    // Receipt number: RCPT-YYYYMMDD-XXXX (assigned inside the transaction, retried on a clash)
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
 
-    const countToday = await prisma.customerPayment.count({
-      where: {
-        createdAt: {
-          gte: startOfToday,
-          lte: endOfToday
-        }
+    // Execute in transaction: check + decrement customer balance, create payment receipt,
+    // create allocations, update bill balances
+    const result = await retryOnNumberConflict(() => prisma.$transaction(async (tx) => {
+      // A payment can never be larger than what the shop owes. Checked and deducted in one
+      // step, so two payments arriving together cannot both pass the check.
+      const deducted = await tx.customer.updateMany({
+        where: { id, outstandingBalance: { gte: payAmount - 0.005 } },
+        data: { outstandingBalance: { decrement: payAmount } }
+      });
+      if (deducted.count === 0) {
+        const current = await tx.customer.findUnique({ where: { id }, select: { outstandingBalance: true } });
+        const owed = Math.max(0, current?.outstandingBalance || 0);
+        throw new PaymentRejectedError(
+          owed > 0
+            ? `Payment of Rs. ${payAmount.toLocaleString()} is more than ${customer.name}'s outstanding balance of Rs. ${owed.toLocaleString()}. Enter Rs. ${owed.toLocaleString()} or less.`
+            : `${customer.name} has no outstanding balance, so there is nothing to pay.`
+        );
       }
-    });
-    const receiptNumber = `RCPT-${dateStr}-${(countToday + 1).toString().padStart(4, '0')}`;
 
-    // Execute in transaction: create payment receipt, create allocations, update bill balances, decrement customer balance
-    const result = await prisma.$transaction(async (tx) => {
+      const receiptNumber = await nextReceiptNumber(tx, dateStr);
       const payment = await tx.customerPayment.create({
         data: {
           receiptNumber,
@@ -6945,19 +7301,16 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
         }
       }
 
-      const updatedCustomer = await tx.customer.update({
+      const updatedCustomer = await tx.customer.findUniqueOrThrow({
         where: { id },
-        data: {
-          outstandingBalance: { decrement: payAmount }
-        },
         include: { route: true }
       });
 
       return { payment, allocations: allocationRecords, customer: updatedCustomer };
-    });
+    }));
 
     res.status(201).json({
-      message: `Payment of ${payAmount} recorded for ${customer.name}. Receipt: ${receiptNumber}.`,
+      message: `Payment of ${payAmount} recorded for ${customer.name}. Receipt: ${result.payment.receiptNumber}.`,
       payment: result.payment,
       allocations: result.allocations,
       customer: result.customer
@@ -7393,7 +7746,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
     walkInName,
     walkInPhone,
     paperBillNumber,
-    items,
+    items: rawItems,
     returnItems,
     notes,
     paymentStatus,
@@ -7405,6 +7758,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
     lorryId,
     settlePreviousBills
   } = req.body;
+  const items: any[] = Array.isArray(rawItems) ? rawItems : [];
 
   if (lorryId) {
     // Forward to lorry bill entry logic
@@ -7440,7 +7794,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
   }
 
   try {
-    const newOrder = await prisma.$transaction(async (tx) => {
+    const newOrder = await retryOnNumberConflict(() => prisma.$transaction(async (tx) => {
       let customer;
       if (!customerId || customerId === 'walk-in' || customerId === 'WALK-IN') {
         customer = await tx.customer.findUnique({ where: { code: 'WALK-IN' } });
@@ -7472,8 +7826,8 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
       for (const item of items) {
         const product = await tx.product.findUniqueOrThrow({ where: { id: item.productId } });
-        const qty = parseInt(item.quantity, 10) || 0;
-        const freeQty = parseInt(item.freeQuantity, 10) || 0;
+        const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
+        const freeQty = Math.max(0, parseInt(item.freeQuantity, 10) || 0);
         const totalNeeded = qty + freeQty;
 
         if (qty <= 0 && freeQty <= 0) continue;
@@ -7503,6 +7857,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         const rawItemGross = itemUnitPrice * qty;
         if (itemDiscountPercent > 0 && itemDiscountAmount === 0) {
           itemDiscountAmount = (rawItemGross * itemDiscountPercent) / 100;
+        }
+        if (itemDiscountPercent > 100 || itemDiscountAmount > rawItemGross + 0.005) {
+          throw new Error(
+            `Discount on "${product.name}" (Rs. ${itemDiscountAmount.toLocaleString()}) is more than its line total (Rs. ${rawItemGross.toLocaleString()}). Please correct the discount.`
+          );
         }
 
         const lineTotal = Math.max(0, rawItemGross - itemDiscountAmount);
@@ -7558,14 +7917,12 @@ app.post('/api/orders', async (req: Request, res: Response) => {
           });
         }
       }
-
-      if (orderItemsToCreate.length === 0) {
-        throw new Error('All bill item quantities are zero.');
-      }
+      // (An empty bill is refused after returns are processed: a return-only bill is valid.)
 
       // Process Returns & Damages
       let returnAmount = 0;
       const orderReturnsToCreate: any[] = [];
+      const returnedOnThisBill = new Map<string, number>();
       if (Array.isArray(returnItems) && returnItems.length > 0) {
         for (const ret of returnItems) {
           const retQty = parseInt(ret.quantity, 10) || 0;
@@ -7573,20 +7930,18 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
           const retProduct = await tx.product.findUniqueOrThrow({ where: { id: ret.productId } });
 
-          // STRICT CHECK: Customer must have purchased this product in a completed bill
+          // STRICT CHECK: a customer can only return what they bought (minus earlier returns,
+          // including earlier lines of this same bill)
           if (customer && customer.code !== 'WALK-IN') {
-            const purchasedRecord = await tx.orderItem.findFirst({
-              where: {
-                productId: ret.productId,
-                order: {
-                  customerId: customer.id,
-                  status: { not: 'CANCELLED' }
-                }
-              }
-            });
-            if (!purchasedRecord) {
-              throw new Error(`Cannot return "${retProduct.name}": ${customer.name} has no completed purchase bill records for this product.`);
+            const alreadyOnThisBill = returnedOnThisBill.get(ret.productId) || 0;
+            const returnable = (await remainingReturnableQty(tx, customer.id, ret.productId)) - alreadyOnThisBill;
+            if (returnable <= 0) {
+              throw new Error(`Cannot return "${retProduct.name}": ${customer.name} has no bought units of this product left to return.`);
             }
+            if (retQty > returnable) {
+              throw new Error(`Cannot return ${retQty} "${retProduct.name}": ${customer.name} can return at most ${returnable} (bought minus already returned).`);
+            }
+            returnedOnThisBill.set(ret.productId, alreadyOnThisBill + retQty);
           }
           const retUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
             ? parseFloat(ret.unitPrice)
@@ -7640,6 +7995,10 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         }
       }
 
+      if (orderItemsToCreate.length === 0 && orderReturnsToCreate.length === 0) {
+        throw new Error('This bill has no items: enter a quantity above 0 for at least one product or return.');
+      }
+
       const reqDiscountAmount = req.body.discountAmount !== undefined ? parseFloat(req.body.discountAmount) : null;
       const reqDiscountPercent = req.body.discountPercentage !== undefined ? parseFloat(req.body.discountPercentage) : null;
 
@@ -7658,6 +8017,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         billDiscountAmount = (subtotalAfterItemDiscounts * finalDiscountPercentage) / 100;
       }
 
+      if (billDiscountAmount > subtotalAfterItemDiscounts + 0.005) {
+        throw new Error(
+          `Bill discount (Rs. ${billDiscountAmount.toLocaleString()}) is more than the bill total after item discounts (Rs. ${subtotalAfterItemDiscounts.toLocaleString()}). Please correct the discount.`
+        );
+      }
       const totalDiscountAmount = totalItemDiscounts + billDiscountAmount;
 
       const reqAppliedCredit = req.body.appliedCreditAmount !== undefined ? parseFloat(req.body.appliedCreditAmount) : 0;
@@ -7672,7 +8036,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
       const isCheque = paymentMethod === 'CHEQUE';
       const paidAmount = isCheque
         ? netTotal
-        : parseFloat(cashReceived !== undefined && cashReceived !== '' ? cashReceived : (paymentMethod === 'CASH' ? netTotal : 0));
+        : paidOnBill(cashReceived !== undefined && cashReceived !== '' ? cashReceived : (paymentMethod === 'CASH' ? netTotal : 0), netTotal);
       const calculatedPaymentStatus = paymentStatus || (paidAmount >= netTotal ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID'));
       const balanceAmount = Math.max(0, netTotal - paidAmount);
 
@@ -7721,20 +8085,10 @@ app.post('/api/orders', async (req: Request, res: Response) => {
       }
 
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.order.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0))
-          }
-        }
-      });
       const isPureReturn = (!Array.isArray(items) || items.length === 0) && returnAmount > 0;
       const isExchangeOrder = Boolean(req.body.isExchangeOrder) || ((Array.isArray(items) && items.length > 0) && (Array.isArray(returnItems) && returnItems.length > 0));
-      const orderNumber = isPureReturn
-        ? `RET-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`
-        : (isExchangeOrder
-          ? `EXC-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`
-          : `ORD-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`);
+      const orderPrefix = isPureReturn ? 'RET' : (isExchangeOrder ? 'EXC' : 'ORD');
+      const orderNumber = await nextSequence(tx.order, 'orderNumber', `${orderPrefix}-${todayStr}-`, 4);
 
       const createdOrder = await tx.order.create({
         data: {
@@ -7790,10 +8144,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         startOfToday.setHours(0, 0, 0, 0);
         const endOfToday = new Date();
         endOfToday.setHours(23, 59, 59, 999);
-        const countTodayRcpt = await tx.customerPayment.count({
-          where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-        });
-        const rcptNum = `RCPT-${todayStr}-${(countTodayRcpt + 1).toString().padStart(4, '0')}`;
+        const rcptNum: string = await nextReceiptNumber(tx, todayStr);
 
         const chqPayment = await tx.customerPayment.create({
           data: {
@@ -7885,10 +8236,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
           const applyAmt = Math.min(prevPayAmount, currentBal);
           if (applyAmt <= 0) continue;
 
-          const countTodayRcpt = await tx.customerPayment.count({
-            where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-          });
-          const rcptNum: string = `RCPT-${todayStr}-${(countTodayRcpt + settledReceipts.length + 1).toString().padStart(4, '0')}`;
+          const rcptNum: string = await nextReceiptNumber(tx, todayStr);
 
           const paymentReceipt: any = await tx.customerPayment.create({
             data: {
@@ -8050,7 +8398,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         ...createdOrder,
         previousBillsSettled: settledReceipts
       };
-    });
+    }));
 
     res.status(201).json(newOrder);
   } catch (error: any) {
@@ -8347,16 +8695,7 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
 
       // 2. Generate unique sequential preOrderNumber (e.g. PRE-20261122-0001)
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const countToday = await tx.preOrder.count({
-        where: {
-          createdAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0)),
-            lte: new Date(new Date().setHours(23, 59, 59, 999))
-          }
-        }
-      });
-      const seq = String(countToday + 1).padStart(4, '0');
-      const preOrderNumber = `PRE-${dateStr}-${seq}`;
+      const preOrderNumber = await nextSequence(tx.preOrder, 'preOrderNumber', `PRE-${dateStr}-`, 4);
 
       // 3. Fetch products & existing PENDING pre-order reservations to enforce stock-only booking
       const productIds = items.map((i: any) => i.productId);
@@ -8518,10 +8857,7 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
 
       if (!loading) {
         const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        const countToday = await tx.lorryLoading.count({
-          where: { createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }
-        });
-        const loadingNumber = `LOAD-${todayStr}-${String(countToday + 1).padStart(3, '0')}`;
+        const loadingNumber = await nextSequence(tx.lorryLoading, 'loadingNumber', `LOAD-${todayStr}-`, 3);
 
         loading = await tx.lorryLoading.create({
           data: {
@@ -8792,15 +9128,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
       let createdOrder: any = null;
       if (deliveredOrderItems.length > 0 && !po.fulfilledOrderId) {
         const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        const countToday = await tx.order.count({
-          where: {
-            createdAt: {
-              gte: new Date(new Date().setHours(0, 0, 0, 0)),
-              lte: new Date(new Date().setHours(23, 59, 59, 999))
-            }
-          }
-        });
-        const orderNumber = `ORD-${dateStr}-${String(countToday + 1).padStart(4, '0')}`;
+        const orderNumber = await nextSequence(tx.order, 'orderNumber', `ORD-${dateStr}-`, 4);
 
         const itemsSubtotal = netTotal;
         const billDiscPct = po.discountPercentage || 0;
@@ -10737,15 +11065,7 @@ app.post('/api/expenses', async (req: Request, res: Response) => {
 
     const expenseDate = date ? new Date(date) : new Date();
     const todayStr = expenseDate.toISOString().slice(0, 10).replace(/-/g, '');
-    const countToday = await prisma.expense.count({
-      where: {
-        date: {
-          gte: new Date(new Date(expenseDate).setHours(0, 0, 0, 0)),
-          lte: new Date(new Date(expenseDate).setHours(23, 59, 59, 999))
-        }
-      }
-    });
-    const expenseNumber = `EXP-${todayStr}-${(countToday + 1).toString().padStart(4, '0')}`;
+    const expenseNumber = await nextSequence(prisma.expense, 'expenseNumber', `EXP-${todayStr}-`, 4);
 
     // Auto-link active loading if lorryId is specified without loadingId
     let finalLoadingId = loadingId || null;
@@ -10924,8 +11244,7 @@ app.post('/api/manufacturing/recipes', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Recipe name, target finished product, and at least 1 raw material / component are required.' });
     }
 
-    const count = await prisma.recipe.count();
-    const code = `BOM-${(count + 1).toString().padStart(3, '0')}`;
+    const code = await nextSequence(prisma.recipe, 'code', 'BOM-', 3);
 
     const recipe = await prisma.recipe.create({
       data: {
@@ -11104,15 +11423,7 @@ app.post('/api/manufacturing/production-runs', async (req: Request, res: Respons
     // Generate batch number BATCH-YYYYMMDD-XXXX
     const today = new Date();
     const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-    const countToday = await prisma.productionRun.count({
-      where: {
-        createdAt: {
-          gte: new Date(new Date().setHours(0, 0, 0, 0)),
-          lte: new Date(new Date().setHours(23, 59, 59, 999))
-        }
-      }
-    });
-    const batchNumber = `BATCH-${dateStr}-${(countToday + 1).toString().padStart(4, '0')}`;
+    const batchNumber = await nextSequence(prisma.productionRun, 'batchNumber', `BATCH-${dateStr}-`, 4);
 
     // Calculate component quantities and costs
     let totalRawMaterialCost = 0;
@@ -11468,8 +11779,7 @@ app.post('/api/hr/employees', async (req: Request, res: Response) => {
     }
 
     // Auto-generate employee number EMP-001, EMP-002...
-    const countTotal = await prisma.employee.count();
-    const employeeNumber = `EMP-${(countTotal + 1).toString().padStart(3, '0')}`;
+    const employeeNumber = await generateNextEmployeeNumber();
 
     const newEmployee = await prisma.employee.create({
       data: {
@@ -11906,8 +12216,7 @@ app.post('/api/hr/advances', async (req: Request, res: Response) => {
     const employee = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } });
 
     const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const countTotal = await prisma.salaryAdvance.count();
-    const advanceNumber = `ADV-${todayStr}-${(countTotal + 1).toString().padStart(4, '0')}`;
+    const advanceNumber = await nextSequence(prisma.salaryAdvance, 'advanceNumber', `ADV-${todayStr}-`, 4);
     const advanceDate = date ? new Date(date) : new Date();
 
     const result = await prisma.$transaction(async (tx) => {
@@ -11928,14 +12237,7 @@ app.post('/api/hr/advances', async (req: Request, res: Response) => {
 
       // 2. WIRED TO WHOLE APP: Auto-create Expense entry under SALARIES so cash outflow is tracked immediately
       if (syncToExpense) {
-        const countExpensesToday = await tx.expense.count({
-          where: {
-            createdAt: {
-              gte: new Date(new Date().setHours(0, 0, 0, 0))
-            }
-          }
-        });
-        const expenseNumber = `EXP-${todayStr}-${(countExpensesToday + 1).toString().padStart(4, '0')}`;
+        const expenseNumber = await nextSequence(tx.expense, 'expenseNumber', `EXP-${todayStr}-`, 4);
 
         await tx.expense.create({
           data: {
@@ -12209,8 +12511,7 @@ app.post('/api/hr/payroll/generate', async (req: Request, res: Response) => {
     const netPayable = Math.max(0, grossEarnings - totalDeductions);
 
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const countTotal = await prisma.payroll.count();
-    const payslipNumber = `PAY-${parsedYear}${parsedMonth.toString().padStart(2, '0')}-${(countTotal + 1).toString().padStart(4, '0')}`;
+    const payslipNumber = await nextSequence(prisma.payroll, 'payslipNumber', `PAY-${parsedYear}${parsedMonth.toString().padStart(2, '0')}-`, 4);
 
     const absentNote = absentDed > 0 ? `Unpaid Absence: -Rs. ${absentDed.toLocaleString()} (${totalUnpaidAbsences} days)` : '';
     const combinedNotes = [notes?.trim(), absentNote].filter(Boolean).join(' | ') || null;
@@ -12261,14 +12562,7 @@ app.post('/api/hr/payroll/generate', async (req: Request, res: Response) => {
 
       // 3. WIRED TO WHOLE APP: Auto-create business Expense if PAID
       if (paymentStatus === 'PAID' && syncToExpense && netPayable > 0) {
-        const countTodayExp = await tx.expense.count({
-          where: {
-            createdAt: {
-              gte: new Date(new Date().setHours(0, 0, 0, 0))
-            }
-          }
-        });
-        const expenseNumber = `EXP-${dateStr}-${(countTodayExp + 1).toString().padStart(4, '0')}`;
+        const expenseNumber = await nextSequence(tx.expense, 'expenseNumber', `EXP-${dateStr}-`, 4);
 
         const createdExpense = await tx.expense.create({
           data: {
@@ -12340,12 +12634,7 @@ app.put('/api/hr/payroll/:id/status', async (req: Request, res: Response) => {
       // If transitioning to PAID and no expense exists yet, create OPEX record
       if (status === 'PAID' && !existing.expenseId && existing.netPayable > 0) {
         const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        const countTodayExp = await tx.expense.count({
-          where: {
-            createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) }
-          }
-        });
-        const expenseNumber = `EXP-${dateStr}-${(countTodayExp + 1).toString().padStart(4, '0')}`;
+        const expenseNumber = await nextSequence(tx.expense, 'expenseNumber', `EXP-${dateStr}-`, 4);
 
         const createdExpense = await tx.expense.create({
           data: {
@@ -12457,13 +12746,23 @@ app.get('/api/hr/summary', async (_req: Request, res: Response) => {
 });
 
 app.get('/api/settings', (_req: Request, res: Response) => {
-  res.json(getSettings());
+  const settings: Record<string, any> = getSettings();
+  const isAdmin = (res.locals.auth as AuthSession | undefined)?.role === 'ADMIN';
+  if (!isAdmin) delete settings.adminCreditPasscode;
+  res.json(settings);
 });
 
 app.put('/api/settings', (req: Request, res: Response) => {
   try {
     const current = getSettings();
     const updated = { ...current, ...req.body };
+    if (updated.adminCreditPasscode !== undefined) {
+      const passcode = String(updated.adminCreditPasscode || '').trim();
+      if (passcode && (passcode.length < 4 || BLOCKED_CREDIT_PASSCODES.has(passcode))) {
+        return res.status(400).json({ error: 'Credit override passcode must be at least 4 characters and not 8888.' });
+      }
+      updated.adminCreditPasscode = passcode;
+    }
     saveSettings(updated);
     res.json(updated);
   } catch (error: any) {
@@ -12654,177 +12953,22 @@ app.get('/api/bank/summary', async (_req: Request, res: Response) => {
   }
 });
 
-// ========================================================
-// SERVE PRODUCTION FRONTEND (RAILWAY / WEB HOSTING)
-// ========================================================
-const distPath = path.join(__dirname, '../dist');
-if (fs.existsSync(distPath)) {
-  console.log(`[Express] Serving static web bundle from ${distPath}`);
-  app.use(express.static(distPath));
-
-  app.get('*', (req: Request, res: Response) => {
-    if (!req.path.startsWith('/api')) {
-      res.sendFile(path.join(distPath, 'index.html'));
-    }
-  });
-}
-
 async function seedIfEmpty() {
   try {
-    // Ensure default Administrator exists
+    // A brand-new database gets one administrator. The default password must be
+    // changed at first login (the server refuses to keep using it).
     const adminUser = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
     if (!adminUser) {
-      console.log('[System Init] Creating initial administrator account...');
       await prisma.user.create({
         data: {
           username: 'admin',
-          password: 'admin123',
+          password: hashSecret('admin123'),
           fullName: 'Administrator',
-          role: 'ADMIN'
+          role: 'ADMIN',
+          mustChangePassword: true
         }
       });
-      console.log('[System Init] Default admin user initialized: admin / admin123');
-    }
-
-    // Ensure default Enterprise Supplier exists (Tier 1 Principal)
-    const supplierUser = await prisma.user.findFirst({ where: { role: 'SUPPLIER' } });
-    if (!supplierUser) {
-      console.log('[System Init] Initializing Enterprise Supplier Principal...');
-      let firstSupplier = await prisma.supplier.findFirst();
-      if (!firstSupplier) {
-        firstSupplier = await prisma.supplier.create({
-          data: {
-            code: 'SUP-001',
-            name: 'Ceylon FMCG Brands (Pvt) Ltd',
-            contactPerson: 'Mr. Rohan Perera',
-            phone: '+94 11 234 5678',
-            email: 'supply@ceylonfmcg.lk',
-            address: '42, Industrial Zone, Colombo',
-            city: 'Colombo',
-            paymentTerms: 'NET 30',
-            outstandingBalance: 125000.0
-          }
-        });
-      }
-
-      await prisma.user.create({
-        data: {
-          username: 'supplier',
-          password: 'supplier123',
-          fullName: 'Principal Supplier Director',
-          role: 'SUPPLIER',
-          supplierId: firstSupplier.id
-        }
-      });
-      console.log('[System Init] Default supplier user initialized: supplier / supplier123');
-
-      // Link any unassigned products to this principal supplier so dashboard is populated
-      if (firstSupplier) {
-        await prisma.product.updateMany({
-          where: { supplierId: null },
-          data: { supplierId: firstSupplier.id }
-        });
-      }
-    }
-
-    const employeeCount = await prisma.employee.count();
-    if (employeeCount === 0) {
-      console.log('[System Init] Clean employee database detected. Initializing staff records...');
-      const firstLorry = await prisma.lorry.findFirst();
-      const firstRepUser = await prisma.user.findFirst({ where: { role: 'REP' } });
-
-      await prisma.employee.createMany({
-        data: [
-          {
-            employeeNumber: 'EMP-001',
-            fullName: firstRepUser?.fullName || 'Sunimal Perera',
-            callingName: firstRepUser?.username || 'Sunimal',
-            nicNumber: '198824501234',
-            phone: firstRepUser?.phone || '+94 77 123 4567',
-            address: '45, Kandy Road, Kadugannawa',
-            designation: 'Route Sales Representative',
-            department: 'SALES_FLEET',
-            employmentType: 'FULL_TIME',
-            basicSalary: 45000.0,
-            dailyRate: 0.0,
-            otHourlyRate: 350.0,
-            allowances: 8000.0,
-            commissionRate: 1.5,
-            bankName: 'Commercial Bank',
-            branchName: 'Kandy',
-            accountNumber: '8004123890',
-            epfNumber: 'EPF-88241',
-            userId: firstRepUser?.id || null,
-            lorryId: firstLorry?.id || null,
-            notes: 'Senior route sales rep for city bread runs'
-          },
-          {
-            employeeNumber: 'EMP-002',
-            fullName: 'Nimal Bandara',
-            callingName: 'Nimal',
-            nicNumber: '198514506789',
-            phone: '+94 71 987 6543',
-            address: '12, Main Street, Mawanella',
-            designation: 'Distribution Lorry Driver',
-            department: 'SALES_FLEET',
-            employmentType: 'FULL_TIME',
-            basicSalary: 40000.0,
-            dailyRate: 0.0,
-            otHourlyRate: 300.0,
-            allowances: 6000.0,
-            commissionRate: 0.5,
-            bankName: 'People\'s Bank',
-            branchName: 'Mawanella',
-            accountNumber: '2045612345',
-            epfNumber: 'EPF-85145',
-            lorryId: firstLorry?.id || null,
-            notes: 'Heavy vehicle licensed driver'
-          },
-          {
-            employeeNumber: 'EMP-003',
-            fullName: 'Chaminda Silva',
-            callingName: 'Chaminda',
-            nicNumber: '199021503456',
-            phone: '+94 76 543 2109',
-            address: '88, Temple Road, Pilimathalawa',
-            designation: 'Head Master Baker',
-            department: 'MANUFACTURING',
-            employmentType: 'FULL_TIME',
-            basicSalary: 55000.0,
-            dailyRate: 0.0,
-            otHourlyRate: 400.0,
-            allowances: 5000.0,
-            commissionRate: 0.0,
-            bankName: 'Bank of Ceylon',
-            branchName: 'Pilimathalawa',
-            accountNumber: '7012345678',
-            epfNumber: 'EPF-90215',
-            notes: 'Bakery production and recipe manager'
-          },
-          {
-            employeeNumber: 'EMP-004',
-            fullName: 'K. G. Priyantha',
-            callingName: 'Priyantha',
-            nicNumber: '199218507890',
-            phone: '+94 78 234 5678',
-            address: '115/1A1, Udumulla Road, Himbutana, Angoda',
-            designation: 'Central Warehouse Storekeeper',
-            department: 'WAREHOUSE',
-            employmentType: 'FULL_TIME',
-            basicSalary: 38000.0,
-            dailyRate: 0.0,
-            otHourlyRate: 280.0,
-            allowances: 4000.0,
-            commissionRate: 0.0,
-            bankName: 'Hatton National Bank',
-            branchName: 'Angoda',
-            accountNumber: '1098765432',
-            epfNumber: 'EPF-92185',
-            notes: 'Morning lorry dispatch and warehouse inventory keeper'
-          }
-        ]
-      });
-      console.log('[System Init] Seeded 4 initial distribution staff records.');
+      console.log('[System Init] Administrator created: admin / admin123 (must be changed at first login).');
     }
   } catch (err) {
     console.error('[System Init] User init check skipped:', err);
@@ -12983,8 +13127,29 @@ app.get('/api/reports/empty-bottles', async (req: Request, res: Response) => {
   }
 });
 
+// ========================================================
+// SERVE PRODUCTION FRONTEND (RAILWAY / WEB HOSTING)
+// Must stay after every API route: the '*' fallback would otherwise shadow them.
+// ========================================================
+const distPath = path.join(__dirname, '../dist');
+if (fs.existsSync(distPath)) {
+  console.log(`[Express] Serving static web bundle from ${distPath}`);
+  app.use(express.static(distPath));
+
+  app.get('*', (req: Request, res: Response, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+}
+
 app.listen(Number(PORT), HOST, async () => {
   console.log(`[Express Backend] Distributor Server active on http://${HOST}:${PORT}`);
+  try {
+    await initAuthSecret();
+    await loadSettingsFromDatabase();
+  } catch (err) {
+    console.error('[System Init] Failed to initialise auth/settings. Is the database schema up to date (prisma db push)?', err);
+  }
   await seedIfEmpty();
   await syncFleetAndRepsToEmployees();
 });

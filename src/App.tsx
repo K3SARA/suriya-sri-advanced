@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Menu,
   LayoutDashboard,
@@ -32,6 +32,8 @@ import { LorryDeliveryPortal } from './pages/LorryDeliveryPortal';
 import { BankController } from './pages/BankController';
 import { PreOrders } from './pages/PreOrders';
 import { InvoiceModal } from './components/InvoiceModal';
+import { ChangePasswordScreen } from './components/ChangePasswordScreen';
+import { AUTH_EXPIRED_EVENT } from './services/api';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { FontSizeProvider } from './context/FontSizeContext';
 import { Order, User } from './types';
@@ -78,6 +80,15 @@ export const AppContent: React.FC = () => {
     setCurrentUser(null);
   };
 
+  // The server rejected the saved session (expired, password/PIN changed, or a
+  // profile saved before login tokens existed): return to the login screen.
+  // Bills and payments queued offline stay in local storage and sync after login.
+  useEffect(() => {
+    const onExpired = () => handleLogout();
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+  }, []);
+
   // 1. Unauthenticated: Render dedicated Login Page
   if (!currentUser) {
     return (
@@ -89,6 +100,17 @@ export const AppContent: React.FC = () => {
           } catch { }
           setCurrentUser(user);
         }}
+      />
+    );
+  }
+
+  // 1b. Account still on a default password: must change it before anything else
+  if (currentUser.mustChangePassword) {
+    return (
+      <ChangePasswordScreen
+        user={currentUser}
+        onChanged={updated => setCurrentUser(updated)}
+        onLogout={handleLogout}
       />
     );
   }

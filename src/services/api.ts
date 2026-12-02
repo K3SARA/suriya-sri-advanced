@@ -103,6 +103,38 @@ const api = axios.create({
   timeout: 15000
 });
 
+export const AUTH_USER_STORAGE_KEY = 'distributor_auth_user';
+/** Fired on window when the server rejects the saved session; App logs the user out. */
+export const AUTH_EXPIRED_EVENT = 'distributor-auth-expired';
+
+export function getStoredAuthToken(): string | null {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw)?.authToken || null : null;
+  } catch {
+    return null;
+  }
+}
+
+api.interceptors.request.use(config => {
+  const token = getStoredAuthToken();
+  if (token) {
+    config.headers = config.headers || {};
+    (config.headers as any).Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  response => response,
+  error => {
+    if (error?.response?.status === 401 && error.response.data?.code === 'AUTH_REQUIRED') {
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    }
+    return Promise.reject(error);
+  }
+);
+
 export const ProductService = {
   getAll: (lowStock?: boolean, search?: string) =>
     api.get<Product[]>('/products', { params: { lowStock, search } }).then(r => r.data),
@@ -153,9 +185,9 @@ export const LorryService = {
     api.get<Lorry[]>('/lorries').then(r => r.data),
   getById: (id: string) =>
     api.get<Lorry>(`/lorries/${id}`).then(r => r.data),
-  create: (data: { vehicleNumber: string; driverName: string; driverPhone?: string; routeId?: string; status?: string }) =>
+  create: (data: { vehicleNumber: string; driverName: string; driverPhone?: string; routeId?: string; status?: string; loginPin?: string }) =>
     api.post<Lorry>('/lorries', data).then(r => r.data),
-  update: (id: string, data: Partial<Lorry>) =>
+  update: (id: string, data: Partial<Lorry> & { loginPin?: string }) =>
     api.put<Lorry>(`/lorries/${id}`, data).then(r => r.data),
   loadMorningStock: (id: string, payload: { items: { productId: string; quantity: number; freeQuantity?: number }[]; notes?: string }) =>
     api.post<LorryLoading>(`/lorries/${id}/load`, payload).then(r => r.data),
@@ -484,7 +516,13 @@ export const ManufacturingService = {
 
 export const AuthService = {
   login: (credentials: { username: string; password: string }) =>
-    api.post<{ user: User }>('/auth/login', credentials).then(r => r.data),
+    api.post<{ user: User; token: string }>('/auth/login', credentials).then(r => r.data),
+  lorryLogin: (lorryId: string, pin: string) =>
+    api.post<{ user: User; token: string }>('/auth/lorry-login', { lorryId, pin }).then(r => r.data),
+  getLoginLorries: () =>
+    api.get<{ id: string; vehicleNumber: string; driverName: string; hasPin: boolean }[]>('/auth/lorries').then(r => r.data),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api.post<{ success: boolean; token: string }>('/auth/change-password', { currentPassword, newPassword }).then(r => r.data),
   getUsers: () =>
     api.get<User[]>('/users').then(r => r.data),
   createUser: (data: {
