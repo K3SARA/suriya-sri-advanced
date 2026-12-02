@@ -81,6 +81,8 @@ const DEFAULT_OFFLINE_ACCOUNTS: Record<string, { password: string; user: User }>
   }
 };
 
+const IS_LORRY_APP = import.meta.env.VITE_APP_MODE === 'lorry';
+
 export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -88,7 +90,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [lorryMode, setLorryMode] = useState(false);
+  const [lorryMode] = useState(IS_LORRY_APP);
   const [lorriesList, setLorriesList] = useState<Lorry[]>([]);
   const [loadingLorries, setLoadingLorries] = useState(false);
   const [selectedLorryId, setSelectedLorryId] = useState('');
@@ -105,7 +107,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         .finally(() => setLoadingLorries(false));
     }
   }, [lorryMode]);
-  const [showQuickFill, setShowQuickFill] = useState(false);
 
   // Server Settings Modal State
   const [showServerModal, setShowServerModal] = useState(false);
@@ -250,66 +251,13 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         </div>
 
         <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 text-center mb-1">
-          Suriya Sri Holdings
+          {lorryMode ? 'Suriya Sri Lorry' : 'Suriya Sri Holdings'}
         </h1>
         <p className="text-[11.5px] text-amber-700 font-semibold text-center mb-5 tracking-wide">
-          Wholesale Distribution &bull; Nawayalathenna, Katugastota
+          {lorryMode
+            ? 'Lorry Delivery Portal • Nawayalathenna, Katugastota'
+            : 'Wholesale Distribution • Nawayalathenna, Katugastota'}
         </p>
-
-        {/* Portal Quick Selector Tabs */}
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl mb-5 text-[10.5px] font-semibold text-slate-600">
-          <button
-            type="button"
-            onClick={() => {
-              setLorryMode(false);
-              setUsername('supplier');
-              setPassword('supplier123');
-            }}
-            className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              !lorryMode && username === 'supplier' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
-            }`}
-          >
-            🏢 Supplier
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLorryMode(false);
-              setUsername('admin');
-              setPassword('admin123');
-            }}
-            className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              !lorryMode && username === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
-            }`}
-          >
-            🏭 Agency
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLorryMode(false);
-              setUsername('navin');
-              setPassword('navin123');
-            }}
-            className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              !lorryMode && username === 'navin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
-            }`}
-          >
-            👤 Rep
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setErrorMessage(null);
-              setLorryMode(true);
-            }}
-            className={`py-1.5 px-1 rounded text-center transition cursor-pointer ${
-              lorryMode ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'hover:text-slate-900'
-            }`}
-          >
-            🚚 Lorry
-          </button>
-        </div>
 
         {/* Error Alert */}
         {errorMessage && (
@@ -368,6 +316,27 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             >
               Enter as Lorry
             </button>
+
+            {/* Server Connection Bar */}
+            <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100">
+              <span className="flex items-center gap-1 truncate mr-1">
+                <Server className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span className="font-mono text-slate-700 font-bold truncate">
+                  {getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setServerInputUrl(getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL);
+                  setConnectionTestResult(null);
+                  setShowServerModal(true);
+                }}
+                className="text-blue-600 hover:text-blue-800 font-bold underline shrink-0 cursor-pointer"
+              >
+                Change
+              </button>
+            </div>
           </div>
         ) : (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
@@ -422,13 +391,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               />
               <span>Remember Me</span>
             </label>
-            <button
-              type="button"
-              onClick={() => setShowQuickFill(!showQuickFill)}
-              className="hover:text-slate-700 transition cursor-pointer italic"
-            >
-              Quick Demo Fill
-            </button>
           </div>
 
           {/* Log in Button */}
@@ -442,26 +404,25 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </button>
           </div>
 
-          {/* Universal Offline Entry Button (No Internet Needed) */}
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                const targetUser = cachedUser || DEFAULT_OFFLINE_ACCOUNTS.navin.user;
-                localStorage.setItem('distributor_auth_user', JSON.stringify(targetUser));
-                onLoginSuccess(targetUser);
-              }}
-              className="w-full py-2.5 px-3 bg-gradient-to-r from-amber-50 via-amber-100/70 to-amber-50 hover:from-amber-100 hover:to-amber-200 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs active:scale-98"
-              title="Work completely offline without any internet connection"
-            >
-              <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-              <span>
-                {cachedUser
-                  ? `⚡ Enter Offline Mode (${cachedUser.fullName || cachedUser.username})`
-                  : '⚡ Work in Offline Mode (No Internet Needed)'}
-              </span>
-            </button>
-          </div>
+          {/* Offline Entry Button (only if previously signed in) */}
+          {cachedUser && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem('distributor_auth_user', JSON.stringify(cachedUser));
+                  onLoginSuccess(cachedUser);
+                }}
+                className="w-full py-2.5 px-3 bg-gradient-to-r from-amber-50 via-amber-100/70 to-amber-50 hover:from-amber-100 hover:to-amber-200 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs active:scale-98"
+                title="Work completely offline without any internet connection"
+              >
+                <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>
+                  {`⚡ Enter Offline Mode (${cachedUser.fullName || cachedUser.username})`}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* Server Connection Bar */}
           <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100">
@@ -490,42 +451,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               Suriya Sri Holdings Management Console
             </span>
           </div>
-
-          {/* Quick Demo Credentials Drawer */}
-          {showQuickFill && (
-            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5 justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('supplier');
-                  setPassword('supplier123');
-                }}
-                className="px-2.5 py-1 text-[11px] rounded bg-blue-50 hover:bg-blue-100 text-[#0C3B9B] font-bold transition cursor-pointer"
-              >
-                Supplier (supplier / supplier123)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('admin123');
-                }}
-                className="px-2.5 py-1 text-[11px] rounded bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold transition cursor-pointer"
-              >
-                Admin (admin / admin123)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('navin');
-                  setPassword('navin123');
-                }}
-                className="px-2.5 py-1 text-[11px] rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer"
-              >
-                Rep (navin / navin123)
-              </button>
-            </div>
-          )}
         </form>
         )}
       </div>
