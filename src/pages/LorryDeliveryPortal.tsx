@@ -17,7 +17,8 @@ import {
   RotateCcw,
   ArrowDownToLine,
   X,
-  Wallet
+  Wallet,
+  Package
 } from 'lucide-react';
 import { Customer, PreOrder, Order, User, LorryStock, ReturnableProduct, CustomerPayment } from '../types';
 import { CustomerService, PreOrderService, OrderService, LorryService } from '../services/api';
@@ -51,6 +52,10 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
   const [returnModeBillId, setReturnModeBillId] = useState<string | null>(null);
   const [acceptedQtyMap, setAcceptedQtyMap] = useState<Record<string, number>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  // View Current Lorry Stock Modal
+  const [showLorryStockModal, setShowLorryStockModal] = useState<boolean>(false);
+  const [lorryStockSearch, setLorryStockSearch] = useState<string>('');
 
   // Unload Lorry to Stock Modal
   const [showUnloadModal, setShowUnloadModal] = useState<boolean>(false);
@@ -375,6 +380,23 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {user.lorryId && (
+            <button
+              type="button"
+              onClick={() => {
+                setLorryStockSearch('');
+                setShowLorryStockModal(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="View current stock loaded in this lorry"
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lorry Stock</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-blue-200/70 text-blue-950 font-mono text-[10px]">
+                {totalUnitsOnLorry}
+              </span>
+            </button>
+          )}
           {user.lorryId && (
             <button
               type="button"
@@ -1140,6 +1162,116 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
           await loadData();
         }}
       />
+
+      {/* Current Lorry Stock Popup */}
+      {showLorryStockModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[82vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Package className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">Current Lorry Stock</h3>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {user.username} &bull; {lorryStocks.length} {lorryStocks.length === 1 ? 'item' : 'items'} ({totalUnitsOnLorry} units)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLorryStockModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {lorryStocks.length > 0 && (
+              <div className="px-4 pt-3 pb-2 border-b border-slate-100">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={lorryStockSearch}
+                    onChange={e => setLorryStockSearch(e.target.value)}
+                    placeholder="Search item or SKU..."
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-7 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                  />
+                  {lorryStockSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setLorryStockSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="p-4 overflow-y-auto flex-1 space-y-2 bg-slate-50/50">
+              {(() => {
+                const q = lorryStockSearch.trim().toLowerCase();
+                const filtered = lorryStocks.filter(s => {
+                  if (!q) return true;
+                  return (
+                    (s.product?.name || '').toLowerCase().includes(q) ||
+                    (s.product?.sku || '').toLowerCase().includes(q)
+                  );
+                });
+
+                if (lorryStocks.length === 0) {
+                  return (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      No stock currently loaded in this lorry.
+                    </div>
+                  );
+                }
+
+                if (filtered.length === 0) {
+                  return (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      No items match "{lorryStockSearch}".
+                    </div>
+                  );
+                }
+
+                return filtered.map(s => (
+                  <div
+                    key={s.id}
+                    className="bg-white border border-slate-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        {s.product?.name || 'Product'}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                        {s.product?.sku || '—'}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-blue-50 text-blue-800 border border-blue-200/70 font-mono text-xs font-bold shrink-0">
+                      {s.quantity} {s.product?.unit || 'Bottle'}
+                    </span>
+                  </div>
+                ));
+              })()}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 bg-white flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowLorryStockModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Payment Collection Receipt Modal */}
       <CustomerReceiptModal
