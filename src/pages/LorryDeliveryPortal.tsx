@@ -134,6 +134,12 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
         );
       })
       .sort((a, b) => {
+        const dueA = (a.outstandingBalance || 0) > 0 ? 1 : 0;
+        const dueB = (b.outstandingBalance || 0) > 0 ? 1 : 0;
+        if (dueA !== dueB) return dueB - dueA;
+        if (dueA && dueB && (a.outstandingBalance || 0) !== (b.outstandingBalance || 0)) {
+          return (b.outstandingBalance || 0) - (a.outstandingBalance || 0);
+        }
         const countA = activeCountByCustomer.get(a.id) || 0;
         const countB = activeCountByCustomer.get(b.id) || 0;
         if (countA !== countB) return countB - countA;
