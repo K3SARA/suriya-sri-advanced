@@ -380,6 +380,142 @@ export const PreOrders: React.FC = () => {
     }, 250);
   };
 
+  const handlePrintPreOrderA4 = (po: PreOrder) => {
+    const printWin = window.open('', '_blank', 'width=850,height=1050');
+    if (!printWin) return;
+
+    const itemsSubtotal = po.items.reduce((s, it) => s + Number(it.lineTotal || 0), 0);
+    const billDisc = Number(po.discountAmount || 0);
+    const netTotal = Math.max(0, itemsSubtotal - billDisc);
+
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>Pre-Order Bill - ${po.preOrderNumber}</title>
+          <style>
+            @page { size: A4; margin: 12mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; margin: 0; padding: 12px; }
+            .header-box { border: 1px solid #cbd5e1; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+            .logo-col { display: flex; flex-direction: column; align-items: center; padding-left: 6px; }
+            .logo-col img { width: 58px; height: 58px; object-fit: contain; }
+            .logo-col span { font-size: 11px; font-weight: 600; margin-top: 2px; }
+            .company-col { flex: 1; text-align: center; }
+            .company-col h1 { margin: 0; font-size: 17px; font-weight: 900; letter-spacing: 0.5px; }
+            .company-col p { margin: 2px 0; font-size: 11px; font-weight: bold; color: #0f172a; }
+            .info-box { border: 1px solid #1e293b; border-radius: 10px; padding: 12px 14px; display: flex; gap: 14px; margin-bottom: 14px; }
+            .stamp-box { width: 38px; border: 1px solid #334155; flex-shrink: 0; }
+            .info-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; font-size: 11.5px; }
+            .field { display: flex; align-items: baseline; gap: 6px; }
+            .field-val { flex: 1; border-bottom: 1px dotted #64748b; padding-bottom: 2px; font-weight: 600; }
+            .field-val.solid { border-bottom: 1px solid #475569; font-weight: 800; }
+            table { width: 100%; border-collapse: collapse; border: 1px solid #1e293b; margin-bottom: 14px; }
+            th, td { border-right: 1px solid #1e293b; border-bottom: 1px solid #cbd5e1; padding: 7px 10px; font-size: 11.5px; }
+            th { border-bottom: 1px solid #1e293b; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #fff; }
+            td:last-child, th:last-child { border-right: none; }
+            .qty { text-align: center; font-weight: bold; color: #881337; }
+            .num { text-align: right; font-family: monospace; }
+            .center { text-align: center; font-family: monospace; }
+            .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+            .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; font-size: 11.5px; }
+            .card-title { font-size: 10.5px; font-weight: bold; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #f1f5f9; padding-bottom: 5px; margin-bottom: 8px; }
+            .row { display: flex; justify-content: space-between; margin-bottom: 6px; font-weight: 600; }
+            .total-row { display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 8px; margin-top: 6px; font-weight: 900; font-size: 14px; }
+            .terms { padding-left: 18px; font-size: 11px; margin: 10px 0 24px; }
+            .sigs { display: flex; justify-content: space-between; padding: 24px 24px 0; text-align: center; font-size: 11px; }
+            .sig { width: 170px; border-top: 1px dotted #475569; padding-top: 5px; }
+            .footer { text-align: center; font-size: 11px; margin-top: 20px; line-height: 1.5; }
+          </style>
+        </head>
+        <body>
+          <div class="header-box">
+            <div class="logo-col">
+              <img src="${window.location.origin}/pepsi-logo.png" alt="Pepsi" />
+              <span>pepsi</span>
+            </div>
+            <div class="company-col">
+              <h1>SURIYA SRI HOLDINGS PVT LTD</h1>
+              <p>431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA</p>
+              <p>Tel: 077 022 2802 / 077 161 6370 / 075 777 8222</p>
+              <p>Email: suriyasriholdings@gmail.com</p>
+            </div>
+          </div>
+
+          <div class="info-box">
+            <div class="stamp-box"></div>
+            <div class="info-grid">
+              <div class="field"><span>Name :</span><span class="field-val">${po.customer?.name || ''}</span></div>
+              <div class="field"><span>Order Date :</span><span class="field-val">${new Date(po.createdAt).toLocaleDateString('en-GB')}</span></div>
+              <div class="field"><span>Address :</span><span class="field-val">${po.customer?.deliveryAddress || po.customer?.city || ''}</span></div>
+              <div class="field"><span>Tel :</span><span class="field-val">${po.customer?.phone || ''}</span></div>
+              <div class="field"><span>Route :</span><span class="field-val">${po.customer?.route?.name || 'General'}</span></div>
+              <div class="field"><span>Pre-Order No :</span><span class="field-val solid">${po.preOrderNumber}</span></div>
+              <div class="field"><span>Delivery :</span><span class="field-val">${po.deliveryDate ? new Date(po.deliveryDate).toLocaleDateString('en-GB') : 'Tomorrow'}</span></div>
+              <div class="field"><span>Status :</span><span class="field-val">${po.status}</span></div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:left;">ITEM CODE</th>
+                <th class="center">QTY</th>
+                <th class="center">BILLING PRICE</th>
+                <th class="center">ITEM DISCOUNT</th>
+                <th class="num">TOTAL</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${po.items.map(item => `
+                <tr>
+                  <td><strong>${item.product?.sku || item.product?.name || 'ITEM'}</strong><br/><span style="font-size:10px;color:#475569;">${item.product?.name || ''}</span></td>
+                  <td class="qty">${item.quantity} ${item.product?.unit || 'Units'}</td>
+                  <td class="center">${Number(item.unitPrice || 0).toFixed(2)}</td>
+                  <td class="center">${Number(item.discountAmount || 0).toFixed(2)}</td>
+                  <td class="num"><strong>${Number(item.lineTotal || 0).toFixed(2)}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div class="summary-grid">
+            <div class="card">
+              <div class="card-title">PRE-ORDER NOTES</div>
+              <div>${po.notes || 'Standard scheduled pre-order delivery.'}</div>
+            </div>
+            <div class="card">
+              <div class="card-title">PRE-ORDER SUMMARY</div>
+              <div class="row"><span>Line Subtotal</span><span style="font-family:monospace;">${formatMoney(itemsSubtotal)}</span></div>
+              ${billDisc > 0 ? `<div class="row" style="color:#047857;"><span>Bill Discount</span><span style="font-family:monospace;">-${formatMoney(billDisc)}</span></div>` : ''}
+              <div class="total-row"><span>EST. TOTAL VALUE</span><span style="font-family:monospace;">${formatMoney(netTotal)}</span></div>
+            </div>
+          </div>
+
+          <ul class="terms">
+            <li>Pre-Order Booking Slip — Subject to final delivery confirmation</li>
+            <li>Credit Payment for all goods shall be made No later than 14 days</li>
+          </ul>
+
+          <div class="sigs">
+            <div class="sig">Customer Signature<br/>Rubber Stamp</div>
+            <div class="sig">P.S.R / Rep Signature</div>
+          </div>
+
+          <div class="footer">
+            <strong>SURIYA SRI HOLDINGS Pvt Ltd</strong><br/>
+            431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA<br/>
+            077 022 2802 / 077 161 6370 / 075 777 8222<br/>
+            suriyasriholdings@gmail.com
+          </div>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
+  };
+
   const handleLoadLorry = async () => {
     if (!selectedLorryId) return showToast('error', 'Please select a lorry.');
     if (selectedPreOrderIds.length === 0) return showToast('error', 'Select at least one pre-order to load.');
@@ -785,14 +921,25 @@ export const PreOrders: React.FC = () => {
                           {po.deliveryDate ? new Date(po.deliveryDate).toLocaleDateString() : 'Tomorrow'}
                         </td>
                         <td className="py-3.5 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleCancelPreOrder(po.id)}
-                            className="px-2.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
-                            title="Cancel pre-order"
-                          >
-                            Cancel
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handlePrintPreOrderA4(po)}
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              title="Print A4 Pre-Order Bill"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>A4</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelPreOrder(po.id)}
+                              className="px-2.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                              title="Cancel pre-order"
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
