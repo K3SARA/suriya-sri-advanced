@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Printer,
@@ -64,6 +65,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     }
   }, [order]);
 
+  // While the invoice is open, printing shows only the invoice (see index.css @media print).
+  useEffect(() => {
+    if (!order) return;
+    document.body.classList.add('invoice-modal-open');
+    return () => document.body.classList.remove('invoice-modal-open');
+  }, [order]);
+
   const activeOrder = loadedOrder || order;
 
   if (!activeOrder) return null;
@@ -124,12 +132,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="invoice-print-root fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       style={{ zIndex: 100 }}
     >
-      <div className={`bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[95vh] transition-all duration-200 ${
+      <div className={`invoice-print-card bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[95vh] transition-all duration-200 ${
         format === '80mm' ? 'max-w-md' : 'max-w-2xl'
       }`}>
         {/* Modal Controls Toolbar */}
@@ -251,12 +259,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         )}
 
         {/* Printable Delivery Note & Invoice Body */}
+        {format === 'a4' && <style>{'@media print { @page { size: A4 portrait; margin: 8mm; } }'}</style>}
         <div id="printable-invoice" className="overflow-y-auto bg-slate-100/50 p-2 sm:p-4">
           {format === '80mm' ? (
             /* ========================================================
                80MM THERMAL RECEIPT LAYOUT (OPTIMIZED FOR BLUETOOTH PRINTERS)
                ======================================================== */
-            <div className="receipt-80mm max-w-[320px] w-full mx-auto bg-white p-3.5 sm:p-4 shadow-sm border border-slate-200 rounded-xl text-black font-mono text-[11px] leading-tight select-text">
+            <div className="receipt-80mm max-w-[320px] w-full mx-auto bg-white p-3.5 sm:p-4 shadow-sm border border-slate-200 rounded-xl print:border-none print:rounded-none print:shadow-none text-black font-mono text-[11px] leading-tight select-text">
               {/* Receipt Logo & Header */}
               <div className="text-center space-y-1 pb-2">
                 {/* Suriya Sri Holdings Logo */}
@@ -567,7 +576,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             /* ========================================================
                A4 / FULL SLIP LAYOUT (OFFICE / DESKTOP DISPATCH)
                ======================================================== */
-            <div className="bg-white p-5 sm:p-7 rounded-2xl shadow-sm border border-slate-200 space-y-4 text-slate-900 print:border-none print:shadow-none print:p-2">
+            <div className="bg-white p-5 sm:p-7 rounded-2xl shadow-sm border border-slate-200 space-y-4 text-slate-900 print:border-none print:shadow-none print:rounded-none print:p-0">
               {/* Top Header Card */}
               <div className="border border-slate-300 rounded-sm p-4 flex items-center justify-between gap-4">
                 <div className="flex flex-col items-center shrink-0 pl-2">
@@ -843,6 +852,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
           setTimeout(() => setBtSuccess(false), 3000);
         }}
       />
-    </div>
+    </div>,
+    document.body
   );
 };
