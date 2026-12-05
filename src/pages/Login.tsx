@@ -23,6 +23,7 @@ import {
   DEFAULT_MOBILE_SERVER_URL
 } from '../services/api';
 import { User, Lorry } from '../types';
+import { makeOfflineKey, verifyOfflineKey } from '../utils/offlineCredentials';
 
 interface LoginProps {
   onLoginSuccess: (user: User) => void;
@@ -117,7 +118,8 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       try {
         const rawMap = localStorage.getItem('distributor_offline_users_map');
         const usersMap = rawMap ? JSON.parse(rawMap) : {};
-        usersMap[user.username.toLowerCase()] = user;
+        // Keep a hash of the password so an offline login can still check it
+        usersMap[user.username.toLowerCase()] = { ...user, offlineKey: await makeOfflineKey(password.trim()) };
         localStorage.setItem('distributor_offline_users_map', JSON.stringify(usersMap));
       } catch { }
       onLoginSuccess(user);
@@ -128,26 +130,32 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         const cleanUser = username.trim().toLowerCase();
         const cleanPass = password.trim();
 
-        // 1. Check if matches locally cached user credentials
-        if (cachedUser && cachedUser.username.toLowerCase() === cleanUser) {
-          onLoginSuccess(cachedUser);
-          return;
-        }
-
-        // 2. Check persistent offline user profiles saved from previous online logins (survives logout)
+        // Offline login: only for a user who logged in online on this device before, and only
+        // with the same password (checked against the hash saved at that online login).
+        let savedProfile: any = null;
         try {
           const rawMap = localStorage.getItem('distributor_offline_users_map');
           const usersMap = rawMap ? JSON.parse(rawMap) : {};
-          const savedProfile = usersMap[cleanUser];
-          if (savedProfile) {
-            localStorage.setItem('distributor_auth_user', JSON.stringify(savedProfile));
-            onLoginSuccess(savedProfile);
-            return;
-          }
+          savedProfile = usersMap[cleanUser] || null;
         } catch { }
 
+        if (savedProfile) {
+          if (await verifyOfflineKey(cleanPass, savedProfile.offlineKey)) {
+            const { offlineKey: _key, ...profile } = savedProfile;
+            localStorage.setItem('distributor_auth_user', JSON.stringify(profile));
+            onLoginSuccess(profile);
+            return;
+          }
+          setErrorMessage(
+            savedProfile.offlineKey
+              ? 'Server offline and the password does not match. Check the password, or connect to the internet.'
+              : 'Server offline. Log in once with internet on this device before working offline.'
+          );
+          return;
+        }
+
         setErrorMessage(
-          `Server offline. You can tap "⚡ Work in Offline Mode" below to bill without internet, or check Wi-Fi/Server Settings.`
+          `Server offline. Connect to the internet to log in, or check Wi-Fi/Server Settings.`
         );
       } else {
         setErrorMessage(

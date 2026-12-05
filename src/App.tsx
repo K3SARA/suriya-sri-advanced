@@ -34,14 +34,39 @@ import { PreOrders } from './pages/PreOrders';
 import { InvoiceModal } from './components/InvoiceModal';
 import { ChangePasswordScreen } from './components/ChangePasswordScreen';
 import { AUTH_EXPIRED_EVENT } from './services/api';
+import { Capacitor } from '@capacitor/core';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { FontSizeProvider } from './context/FontSizeContext';
 import { Order, User } from './types';
+
+// In a web browser (the hosted link), a login ends after this long without anyone using the app.
+// The phone apps and the desktop app stay logged in: they run on the staff member's own device and
+// must keep working offline.
+const IDLE_LIMIT_MS = 30 * 60 * 1000;
+const LAST_ACTIVITY_KEY = 'distributor_last_activity';
+const idleTimeoutApplies = () =>
+  !Capacitor.isNativePlatform() && !/electron/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+const markActivity = () => {
+  try { localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now())); } catch { }
+};
+const isIdleExpired = () => {
+  try {
+    const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+    return !last || Date.now() - last > IDLE_LIMIT_MS;
+  } catch {
+    return true;
+  }
+};
 
 export const AppContent: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem('distributor_auth_user');
+      // Opening the link after a long break: ask for the password again
+      if (saved && idleTimeoutApplies() && isIdleExpired()) {
+        localStorage.removeItem('distributor_auth_user');
+        return null;
+      }
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
@@ -88,6 +113,44 @@ export const AppContent: React.FC = () => {
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
   }, []);
+
+  // Logging out in one browser tab logs out the other tabs too
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'distributor_auth_user' && !e.newValue) setCurrentUser(null);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Web only: log out after IDLE_LIMIT_MS without a click, key press, touch or scroll. Automatic
+  // screen refreshes do not count as use. Activity in any tab keeps all tabs logged in.
+  useEffect(() => {
+    if (!currentUser || !idleTimeoutApplies()) return;
+    markActivity();
+    let lastWrite = Date.now();
+    const onActivity = () => {
+      if (Date.now() - lastWrite > 15_000) {
+        lastWrite = Date.now();
+        markActivity();
+      }
+    };
+    const check = () => {
+      if (isIdleExpired()) handleLogout();
+    };
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'];
+    events.forEach(ev => window.addEventListener(ev, onActivity, { passive: true, capture: true }));
+    const onVisible = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', check);
+    const timer = window.setInterval(check, 30_000);
+    return () => {
+      events.forEach(ev => window.removeEventListener(ev, onActivity, { capture: true } as any));
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', check);
+      window.clearInterval(timer);
+    };
+  }, [currentUser?.id]);
 
   // 1. Unauthenticated: Render dedicated Login Page
   if (!currentUser) {
