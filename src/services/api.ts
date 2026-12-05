@@ -249,6 +249,14 @@ export const MapService = {
     battery?: number | null;
     userId?: string;
   }) => api.post(`/lorries/${lorryId}/location`, payload).then(r => r.data),
+  /** A sales rep's own position when no lorry is selected. */
+  updateRepLocation: (payload: {
+    latitude: number;
+    longitude: number;
+    speed?: number | null;
+    heading?: number | null;
+    battery?: number | null;
+  }) => api.post('/rep/location', payload).then(r => r.data),
   getDriverTrail: (lorryId: string, date?: string) =>
     api.get<LorryLocationHistory[]>(`/lorries/${lorryId}/trail`, { params: { date } }).then(r => r.data)
 };

@@ -1144,13 +1144,36 @@ export interface MapFleetCustomer extends Customer {
   totalOrdersCount?: number;
 }
 
+export interface MapFleetRep {
+  id: string;
+  fullName: string;
+  username: string;
+  phone?: string | null;
+  lorryId?: string | null;
+  lorry?: { id: string; vehicleNumber: string } | null;
+  route?: { id: string; code: string; name: string } | null;
+  currentLatitude: number | null;
+  currentLongitude: number | null;
+  speed?: number | null;
+  heading?: number | null;
+  battery?: number | null;
+  lastLocationUpdate?: string | null;
+  minutesSinceLastPing: number | null;
+  isOnline: boolean;
+  todaySales: number;
+  todayBillsCount: number;
+}
+
 export interface MapFleetData {
   lorries: MapFleetLorry[];
+  reps?: MapFleetRep[];
   customers: MapFleetCustomer[];
   routes: Route[];
   stats: {
     totalActiveLorries: number;
     onlineLorriesCount: number;
+    totalReps?: number;
+    onlineRepsCount?: number;
     totalPinnedCustomers: number;
     unpinnedCustomersCount: number;
     todayTotalSales: number;

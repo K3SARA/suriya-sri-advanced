@@ -467,6 +467,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 }
               })
               .catch(err => console.warn('[Driver GPS Initial Beacon] Update failed:', err));
+          } else if (user?.role === 'REP') {
+            // No lorry: still let the office see where the rep is
+            MapService.updateRepLocation({ latitude: lat, longitude: lng })
+              .catch(err => console.warn('[Rep GPS Initial Beacon] Update failed:', err));
           }
 
           if (showToastOnSuccess) {
@@ -582,8 +586,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     if (!user || user.role !== 'REP') {
       return;
     }
-    // 2. Must be actively enabled and have a valid target lorry
-    if (!selectedLorryId || !isGpsActive) {
+    // 2. Must be actively enabled (with no lorry the rep's own position is still sent)
+    if (!isGpsActive) {
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -653,6 +657,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           };
 
           setCurrentGpsCoords({ lat, lng });
+          if (!selectedLorryId) {
+            MapService.updateRepLocation(payload)
+              .then(() => { if (isMounted) setLastGpsSyncTime(new Date()); })
+              .catch(err => console.warn('[Rep GPS Beacon] Update failed:', err));
+            return;
+          }
           MapService.updateDriverLocation(selectedLorryId, payload)
             .then((res: any) => {
               if (isMounted) {

@@ -4869,6 +4869,35 @@ app.put('/api/lorries/:id', async (req: Request, res: Response) => {
 // ========================================================
 
 // Real-time GPS location update from driver/rep handheld mobile device
+const gpsNumber = (v: any): number | null => (v !== undefined && v !== null && v !== '' && !isNaN(parseFloat(v)) ? parseFloat(v) : null);
+
+/** Keeps the latest position of a sales rep (from the signed-in session), for the admin live map. */
+async function saveRepLocation(auth: AuthSession | undefined, body: any, lorryId: string | null): Promise<boolean> {
+  if (!auth || auth.kind !== 'user' || auth.role !== 'REP') return false;
+  const lat = gpsNumber(body?.latitude);
+  const lng = gpsNumber(body?.longitude);
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return false;
+  const data = { lorryId, latitude: lat, longitude: lng, speed: gpsNumber(body?.speed), heading: gpsNumber(body?.heading), battery: gpsNumber(body?.battery), updatedAt: new Date() };
+  await prisma.repLocation.upsert({ where: { userId: auth.id }, create: { userId: auth.id, ...data }, update: data });
+  return true;
+}
+
+// A sales rep's own GPS ping (used when the rep has no lorry selected)
+app.post('/api/rep/location', async (req: Request, res: Response) => {
+  try {
+    const auth = res.locals.auth as AuthSession | undefined;
+    if (!auth || auth.kind !== 'user' || auth.role !== 'REP') {
+      return res.status(200).json({ ignored: true, message: 'Only sales rep locations are recorded.' });
+    }
+    const saved = await saveRepLocation(auth, req.body, null);
+    if (!saved) return res.status(400).json({ error: 'Valid numerical latitude and longitude are required.' });
+    return res.json({ ok: true });
+  } catch (error: any) {
+    console.error('[API Rep Location] Error:', error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/lorries/:id/location', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
@@ -4912,7 +4941,14 @@ app.post('/api/lorries/:id/location', async (req: Request, res: Response) => {
       include: { route: true }
     });
 
-    // 2. Append breadcrumb to historical location log
+    // 2. Keep the rep's own position too (the admin map shows reps and lorries separately)
+    try {
+      await saveRepLocation(res.locals.auth as AuthSession | undefined, req.body, id);
+    } catch (repLocErr) {
+      console.warn('[API Location] Could not save rep position:', repLocErr);
+    }
+
+    // 3. Append breadcrumb to historical location log
     await prisma.lorryLocationHistory.create({
       data: {
         lorryId: id,
@@ -5140,6 +5176,48 @@ app.get('/api/map/fleet', async (req: Request, res: Response) => {
       totalOrdersCount: c._count.orders
     }));
 
+    // Sales reps and their latest GPS position
+    let mappedReps: any[] = [];
+    try {
+      const reps = await prisma.user.findMany({
+        where: { role: 'REP', status: 'ACTIVE' },
+        select: { id: true, fullName: true, username: true, phone: true, lorryId: true, lorry: { select: { id: true, vehicleNumber: true, routeId: true, route: { select: { id: true, code: true, name: true } } } } },
+        orderBy: { fullName: 'asc' }
+      });
+      const positions = await prisma.repLocation.findMany({ where: { userId: { in: reps.map(r => r.id) } } });
+      const posByUser = new Map(positions.map(p => [p.userId, p]));
+      const salesByLorry = new Map(mappedLorries.map(l => [l.id, { todaySales: l.todaySales, todayBillsCount: l.todayBillsCount }]));
+      const filterRoute = routeId && typeof routeId === 'string' && routeId !== 'ALL' ? routeId : null;
+      mappedReps = reps
+        .filter(r => !filterRoute || r.lorry?.routeId === filterRoute)
+        .map(r => {
+          const p = posByUser.get(r.id);
+          const minutesSinceLastPing = p ? Math.round((now.getTime() - new Date(p.updatedAt).getTime()) / 60000) : null;
+          const sales = r.lorryId ? salesByLorry.get(r.lorryId) : undefined;
+          return {
+            id: r.id,
+            fullName: r.fullName,
+            username: r.username,
+            phone: r.phone,
+            lorryId: r.lorryId,
+            lorry: r.lorry ? { id: r.lorry.id, vehicleNumber: r.lorry.vehicleNumber } : null,
+            route: r.lorry?.route || null,
+            currentLatitude: p ? p.latitude : null,
+            currentLongitude: p ? p.longitude : null,
+            speed: p ? p.speed : null,
+            heading: p ? p.heading : null,
+            battery: p ? p.battery : null,
+            lastLocationUpdate: p ? p.updatedAt : null,
+            minutesSinceLastPing,
+            isOnline: minutesSinceLastPing !== null && minutesSinceLastPing <= 5,
+            todaySales: sales?.todaySales || 0,
+            todayBillsCount: sales?.todayBillsCount || 0
+          };
+        });
+    } catch (repErr) {
+      console.warn('[API Map] Could not load rep positions:', repErr);
+    }
+
     const totalActiveLorries = mappedLorries.length;
     const onlineLorriesCount = mappedLorries.filter(l => l.isOnline).length;
     const totalPinnedCustomers = mappedCustomers.filter(c => c.latitude !== null && c.longitude !== null).length;
@@ -5148,11 +5226,14 @@ app.get('/api/map/fleet', async (req: Request, res: Response) => {
 
     return res.json({
       lorries: mappedLorries,
+      reps: mappedReps,
       customers: mappedCustomers,
       routes,
       stats: {
         totalActiveLorries,
         onlineLorriesCount,
+        totalReps: mappedReps.length,
+        onlineRepsCount: mappedReps.filter(r => r.isOnline).length,
         totalPinnedCustomers,
         unpinnedCustomersCount,
         todayTotalSales

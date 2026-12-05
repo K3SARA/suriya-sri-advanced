@@ -22,15 +22,40 @@ import {
   TrendingUp,
   Receipt,
   Sparkles,
+  Users,
+  UserRound,
   X
 } from 'lucide-react';
 import { MapService, CustomerService, RouteService } from '../services/api';
-import { MapFleetData, MapFleetLorry, MapFleetCustomer, Route as RouteType, LorryLocationHistory, RouteOptimizationResult } from '../types';
+import { MapFleetData, MapFleetLorry, MapFleetRep, MapFleetCustomer, Route as RouteType, LorryLocationHistory, RouteOptimizationResult } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 
 // Default map center (Sri Lanka - Himbutana, Angoda region where M&S Enterprises is located)
 const DEFAULT_CENTER: [number, number] = [6.9271, 79.9298];
 const DEFAULT_ZOOM = 12;
+
+// Distance in metres between two points (used to place a rep beside their lorry instead of on top of it)
+const metresBetween = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+  const R = 6371000;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+};
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(part => part[0]!.toUpperCase())
+    .join('') || '?';
+
+const pingText = (minutes: number | null) =>
+  minutes == null ? 'No GPS yet' : minutes === 0 ? 'Just now' : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
 
 interface MapViewProps {
   onNavigateToBillEntry?: (customerId?: string, lorryId?: string) => void;
@@ -49,6 +74,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
   // Layer groups for clean updates without flickering
   const lorryLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const repLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const customerLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const routePolylineGroupRef = useRef<L.LayerGroup | null>(null);
   const trailPolylineGroupRef = useRef<L.LayerGroup | null>(null);
@@ -64,6 +90,8 @@ export const MapView: React.FC<MapViewProps> = ({
   const [selectedRouteId, setSelectedRouteId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedLorry, setSelectedLorry] = useState<MapFleetLorry | null>(null);
+  const [selectedRep, setSelectedRep] = useState<MapFleetRep | null>(null);
+  const [showRepList, setShowRepList] = useState<boolean>(false);
   const [selectedCustomer, setSelectedCustomer] = useState<MapFleetCustomer | null>(null);
 
   // Driver GPS Trail
@@ -74,6 +102,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
   // Layer Toggles
   const [showLorries, setShowLorries] = useState<boolean>(true);
+  const [showReps, setShowReps] = useState<boolean>(true);
   const [showCustomers, setShowCustomers] = useState<boolean>(true);
   const [showRouteSequence, setShowRouteSequence] = useState<boolean>(true);
 
@@ -188,6 +217,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
     // Initialize Layer Groups
     lorryLayerGroupRef.current = L.layerGroup().addTo(map);
+    repLayerGroupRef.current = L.layerGroup().addTo(map);
     customerLayerGroupRef.current = L.layerGroup().addTo(map);
     routePolylineGroupRef.current = L.layerGroup().addTo(map);
     trailPolylineGroupRef.current = L.layerGroup().addTo(map);
@@ -329,12 +359,77 @@ export const MapView: React.FC<MapViewProps> = ({
 
       marker.on('click', () => {
         setSelectedLorry(lorry);
+        setSelectedRep(null);
         setSelectedCustomer(null);
       });
 
       lorryLayerGroupRef.current?.addLayer(marker);
     });
   }, [data, showLorries, selectedLorry]);
+
+  // 3b. Render Sales Rep Markers (each rep's own phone GPS)
+  useEffect(() => {
+    if (!repLayerGroupRef.current || !data) return;
+    repLayerGroupRef.current.clearLayers();
+
+    if (!showReps) return;
+
+    const query = searchQuery.trim().toLowerCase();
+
+    (data.reps || []).forEach(rep => {
+      if (rep.currentLatitude == null || rep.currentLongitude == null) return;
+      if (query && !rep.fullName.toLowerCase().includes(query) && !rep.username.toLowerCase().includes(query)) return;
+
+      const isSelected = selectedRep?.id === rep.id;
+      const statusColor = rep.isOnline ? '#10B981' : '#F59E0B';
+
+      // A rep riding in their lorry sits beside the lorry marker, not hidden under it
+      const lorry = rep.lorryId ? data.lorries.find(l => l.id === rep.lorryId) : undefined;
+      const besideLorry =
+        showLorries &&
+        lorry?.currentLatitude != null &&
+        lorry?.currentLongitude != null &&
+        metresBetween(rep.currentLatitude, rep.currentLongitude, lorry.currentLatitude, lorry.currentLongitude) < 40;
+      const shift = besideLorry ? 'translate(calc(-50% + 34px), calc(-50% - 22px))' : 'translate(-50%, -50%)';
+
+      const icon = L.divIcon({
+        className: 'custom-rep-icon',
+        html: `
+          <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer; transform: ${shift};">
+            ${
+              rep.isOnline
+                ? `<div style="position: absolute; top: -2px; left: 50%; transform: translateX(-50%); width: 38px; height: 38px; border-radius: 9999px; background: rgba(124, 58, 237, 0.25); animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>`
+                : ''
+            }
+            <div style="position: relative; width: 34px; height: 34px; border-radius: 9999px; background: ${isSelected ? '#0071E3' : '#7C3AED'}; color: white; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; box-shadow: 0 4px 12px rgba(0,0,0,0.3); border: 2.5px solid white;">
+              ${escapeHtml(initialsOf(rep.fullName))}
+              <span style="position: absolute; bottom: -1px; right: -1px; width: 10px; height: 10px; border-radius: 9999px; background: ${statusColor}; border: 2px solid white;"></span>
+            </div>
+            <div style="margin-top: 3px; padding: 1px 6px; border-radius: 6px; background: rgba(91, 33, 182, 0.92); color: white; font-size: 10px; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.25);">
+              ${escapeHtml(rep.fullName.split(/\s+/)[0] || rep.fullName)}
+            </div>
+          </div>
+        `,
+        iconSize: [40, 52],
+        iconAnchor: [20, 26]
+      });
+
+      const marker = L.marker([rep.currentLatitude, rep.currentLongitude], { icon, zIndexOffset: 500 });
+      marker.on('click', () => {
+        setSelectedRep(rep);
+        setSelectedLorry(null);
+        setSelectedCustomer(null);
+      });
+      repLayerGroupRef.current?.addLayer(marker);
+    });
+  }, [data, showReps, showLorries, selectedRep, searchQuery]);
+
+  // Keep the open rep / lorry card up to date with the latest GPS refresh
+  useEffect(() => {
+    if (!data) return;
+    setSelectedRep(prev => (prev ? (data.reps || []).find(r => r.id === prev.id) || null : prev));
+    setSelectedLorry(prev => (prev ? data.lorries.find(l => l.id === prev.id) || prev : prev));
+  }, [data]);
 
   // 4. Render Customer Markers & Filter by Search / Route
   useEffect(() => {
@@ -416,6 +511,7 @@ export const MapView: React.FC<MapViewProps> = ({
       marker.on('click', () => {
         setSelectedCustomer(customer);
         setSelectedLorry(null);
+        setSelectedRep(null);
       });
 
       // 50-meter Geofence radius circle around store
@@ -560,6 +656,12 @@ export const MapView: React.FC<MapViewProps> = ({
       }
     });
 
+    (data.reps || []).forEach(r => {
+      if (r.currentLatitude != null && r.currentLongitude != null) {
+        points.push([r.currentLatitude, r.currentLongitude]);
+      }
+    });
+
     data.customers.forEach(c => {
       if (c.latitude != null && c.longitude != null) {
         points.push([c.latitude, c.longitude]);
@@ -668,6 +770,32 @@ export const MapView: React.FC<MapViewProps> = ({
             <Truck className="w-4 h-4" />
           </button>
 
+          <button
+            onClick={() => setShowReps(!showReps)}
+            title="Toggle Sales Rep Markers"
+            className={`p-2 rounded-xl transition ${
+              showReps
+                ? 'bg-violet-50 text-violet-700 font-bold'
+                : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <UserRound className="w-4 h-4" />
+          </button>
+
+          {/* Sales rep list */}
+          {(data?.reps?.length || 0) > 0 && (
+            <button
+              onClick={() => setShowRepList(true)}
+              title="List of sales reps"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-200 transition text-xs font-bold"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>
+                {data?.stats.onlineRepsCount || 0}/{data?.reps?.length || 0} Reps
+              </span>
+            </button>
+          )}
+
           {/* Unpinned Stores Badge */}
           {unpinnedCustomers.length > 0 && (
             <button
@@ -755,6 +883,13 @@ export const MapView: React.FC<MapViewProps> = ({
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-semibold text-slate-800">
               {data.stats.onlineLorriesCount} / {data.stats.totalActiveLorries} Lorries Online
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 pr-3 border-r border-slate-200">
+            <span className="w-2.5 h-2.5 rounded-full bg-violet-600" />
+            <span className="font-semibold text-slate-800">
+              {data.stats.onlineRepsCount || 0} / {data.stats.totalReps || 0} Reps Online
             </span>
           </div>
 
@@ -908,6 +1043,149 @@ export const MapView: React.FC<MapViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5b. FLOATING SALES REP CARD (WHEN A REP IS CLICKED) */}
+      {selectedRep && (
+        <div className="absolute top-18 right-3 z-[1000] w-88 max-w-[calc(100vw-24px)] bg-white/98 backdrop-blur-md rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden animate-in fade-in slide-in-from-right duration-200">
+          <div className="px-5 py-4 bg-violet-900 text-white flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center text-white text-xs font-black border-2 border-white/70">
+                {initialsOf(selectedRep.fullName)}
+              </div>
+              <div>
+                <div className="text-base font-black tracking-tight flex items-center gap-2">
+                  {selectedRep.fullName}
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                      selectedRep.isOnline
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                    }`}
+                  >
+                    {selectedRep.isOnline ? 'Online' : 'Idle'}
+                  </span>
+                </div>
+                <div className="text-xs text-violet-200 font-medium">Sales Rep</div>
+              </div>
+            </div>
+            <button
+              onClick={() => setSelectedRep(null)}
+              className="p-1.5 text-violet-300 hover:text-white rounded-xl hover:bg-violet-800 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Lorry</span>
+                <span className="font-bold text-slate-800">{selectedRep.lorry?.vehicleNumber || 'No lorry'}</span>
+              </div>
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Last GPS</span>
+                <span className="font-bold text-slate-800 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-slate-400" />
+                  {pingText(selectedRep.minutesSinceLastPing)}
+                </span>
+              </div>
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 col-span-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Route</span>
+                <span className="font-bold text-slate-800">
+                  {selectedRep.route ? `${selectedRep.route.code} — ${selectedRep.route.name}` : 'Unassigned'}
+                </span>
+              </div>
+            </div>
+
+            {selectedRep.lorryId && (
+              <div className="bg-violet-50/70 border border-violet-200/70 rounded-2xl p-3.5 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold text-violet-700 block uppercase tracking-wider">Today's Sales</span>
+                  <span className="text-xl font-black text-slate-900">{formatMoney(selectedRep.todaySales || 0)}</span>
+                </div>
+                <span className="text-xs font-bold text-violet-800 bg-white px-2.5 py-1 rounded-xl border border-violet-200/70 shadow-2xs">
+                  {selectedRep.todayBillsCount || 0} Bills
+                </span>
+              </div>
+            )}
+
+            <div className="pt-1 flex items-center gap-2">
+              {selectedRep.phone && (
+                <a
+                  href={`tel:${selectedRep.phone}`}
+                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-emerald-100 transition"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  Call Rep
+                </a>
+              )}
+              {selectedRep.currentLatitude != null && selectedRep.currentLongitude != null && (
+                <button
+                  onClick={() => handleFlyTo(selectedRep.currentLatitude!, selectedRep.currentLongitude!, 17)}
+                  className="flex-1 py-2 px-3 rounded-xl bg-violet-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-violet-800 transition"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  Locate
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5c. SALES REP LIST DRAWER */}
+      {showRepList && data && (
+        <div className="fixed inset-y-0 right-0 z-[1100] w-88 max-w-[90vw] bg-white shadow-2xl border-l border-slate-200 flex flex-col">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Sales Reps ({data.reps?.length || 0})</h3>
+              <p className="text-[11px] text-slate-500">Position from each rep's phone GPS</p>
+            </div>
+            <button
+              onClick={() => setShowRepList(false)}
+              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-200/60 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {(data.reps || []).map(rep => {
+              const hasGps = rep.currentLatitude != null && rep.currentLongitude != null;
+              return (
+                <button
+                  key={rep.id}
+                  disabled={!hasGps}
+                  onClick={() => {
+                    setSelectedRep(rep);
+                    setSelectedLorry(null);
+                    setSelectedCustomer(null);
+                    setShowReps(true);
+                    setShowRepList(false);
+                    handleFlyTo(rep.currentLatitude!, rep.currentLongitude!, 16);
+                  }}
+                  className="w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-violet-400 bg-white transition flex items-center gap-3 disabled:opacity-60 disabled:hover:border-slate-200"
+                >
+                  <div className="relative w-9 h-9 shrink-0 rounded-full bg-violet-600 text-white text-xs font-black flex items-center justify-center">
+                    {initialsOf(rep.fullName)}
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
+                        rep.isOnline ? 'bg-emerald-500' : hasGps ? 'bg-amber-400' : 'bg-slate-300'
+                      }`}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-900 truncate">{rep.fullName}</div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {rep.lorry?.vehicleNumber || 'No lorry'} · {pingText(rep.minutesSinceLastPing)}
+                    </div>
+                  </div>
+                  {hasGps && <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

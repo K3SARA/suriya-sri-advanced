@@ -136,6 +136,19 @@ model LorryLocationHistory {
   @@index([lorryId, recordedAt])
 }
 
+// Latest GPS position of each sales rep (one row per rep), for the admin live map
+model RepLocation {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  lorryId    String?
+  latitude   Float
+  longitude  Float
+  speed      Float?
+  heading    Float?
+  battery    Float?
+  updatedAt  DateTime @default(now())
+}
+
 // Real-time floating inventory held on each lorry
 model LorryStock {
   id        String   @id @default(uuid())
