@@ -170,6 +170,18 @@ export interface PurchaseOrder {
   items: PurchaseOrderItem[];
 }
 
+export interface SupplierPayment {
+  id: string;
+  paymentNumber: string;
+  supplierId: string;
+  amount: number;
+  paymentMethod: string;
+  reference?: string | null;
+  notes?: string | null;
+  paidAt: string;
+  createdAt: string;
+}
+
 export type CreditReliability = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'HIGH_RISK';
 
 export interface CustomerAging {

@@ -18,7 +18,7 @@ import {
   MoreHorizontal
 } from 'lucide-react';
 import { SupplierService, PurchaseOrderService, ProductService } from '../services/api';
-import { Supplier, PurchaseOrder, Product } from '../types';
+import { Supplier, PurchaseOrder, Product, SupplierPayment } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 
 interface InboundItemRow {
@@ -104,6 +104,15 @@ export const Suppliers: React.FC = () => {
   const [paymentNotes, setPaymentNotes] = useState<string>('');
 
   const [viewingGRN, setViewingGRN] = useState<PurchaseOrder | null>(null);
+  const [supplierPayments, setSupplierPayments] = useState<SupplierPayment[]>([]);
+  const [cancellingGRN, setCancellingGRN] = useState<boolean>(false);
+  const isAdmin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('distributor_auth_user') || '{}')?.role === 'ADMIN';
+    } catch {
+      return false;
+    }
+  })();
 
   // Notifications
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -368,7 +377,33 @@ export const Suppliers: React.FC = () => {
     setPaymentAmount(supplier.outstandingBalance > 0 ? supplier.outstandingBalance.toFixed(2) : '');
     setPaymentMethod('BANK_TRANSFER');
     setPaymentNotes('');
+    setSupplierPayments([]);
     setIsPaymentModalOpen(true);
+    SupplierService.getPayments(supplier.id)
+      .then(list => setSupplierPayments(list))
+      .catch(() => setSupplierPayments([]));
+  };
+
+  // Cancel a GRN entered by mistake (admin only): stock goes back out, supplier balance reduced
+  const handleCancelGRN = async (grn: PurchaseOrder) => {
+    const reason = window.prompt(
+      `Cancel ${grn.orderNumber}? Its stock will be taken back out of the warehouse and ${formatMoney(grn.totalAmount)} removed from what you owe ${grn.supplier.name}.\n\nReason (optional):`
+    );
+    if (reason === null) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      setCancellingGRN(true);
+      await PurchaseOrderService.cancel(grn.id, reason.trim() || undefined);
+      setSuccessMessage(`${grn.orderNumber} cancelled. Stock and supplier balance were reversed.`);
+      setViewingGRN(null);
+      await loadData();
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.error || 'Could not cancel the GRN.');
+      setViewingGRN(null);
+    } finally {
+      setCancellingGRN(false);
+    }
   };
 
   // Submit Supplier Payment
@@ -387,13 +422,13 @@ export const Suppliers: React.FC = () => {
 
     try {
       setSubmitting(true);
-      await SupplierService.recordPayment(payingSupplier.id, {
+      const res = await SupplierService.recordPayment(payingSupplier.id, {
         amount: parsedAmount,
         paymentMethod,
-        notes: paymentNotes.trim() || undefined
+        reference: paymentNotes.trim() || undefined
       });
 
-      setSuccessMessage(`Payment of ${formatMoney(parsedAmount)} recorded for ${payingSupplier.name}.`);
+      setSuccessMessage(`Payment of ${formatMoney(parsedAmount)} recorded for ${payingSupplier.name} (${res.payment?.paymentNumber || 'saved'}).`);
       setIsPaymentModalOpen(false);
       await loadData();
     } catch (err: any) {
@@ -407,7 +442,7 @@ export const Suppliers: React.FC = () => {
   const totalSuppliersCount = suppliers.length;
   const totalOutstandingPayable = suppliers.reduce((acc, s) => acc + s.outstandingBalance, 0);
   const totalGRNsCount = purchaseOrders.length;
-  const totalProcurementSpend = purchaseOrders.reduce((acc, p) => acc + p.totalAmount, 0);
+  const totalProcurementSpend = purchaseOrders.filter(p => p.status !== 'CANCELLED').reduce((acc, p) => acc + p.totalAmount, 0);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto pb-24 md:pb-8">
@@ -791,6 +826,11 @@ export const Suppliers: React.FC = () => {
                           {formatMoney(po.totalAmount)}
                         </td>
                         <td className="py-3 px-3 text-center">
+                          {po.status === 'CANCELLED' ? (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase bg-slate-100 text-slate-500 border border-slate-200 line-through">
+                              Cancelled
+                            </span>
+                          ) : (
                           <span
                             className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
                               po.paymentStatus === 'PAID'
@@ -802,6 +842,7 @@ export const Suppliers: React.FC = () => {
                           >
                             {po.paymentStatus}
                           </span>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-center">
                           <button
@@ -1358,6 +1399,23 @@ export const Suppliers: React.FC = () => {
                 />
               </div>
 
+              {supplierPayments.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Recent payments</p>
+                  <div className="max-h-32 overflow-y-auto border border-slate-100 rounded-xl divide-y divide-slate-100">
+                    {supplierPayments.slice(0, 10).map(p => (
+                      <div key={p.id} className="flex items-center justify-between px-3 py-1.5 text-[11px]">
+                        <span className="text-slate-600">
+                          {new Date(p.paidAt).toLocaleDateString()} • {p.paymentNumber} • {p.paymentMethod}
+                          {p.reference ? ` • ${p.reference}` : ''}
+                        </span>
+                        <span className="font-mono font-bold text-slate-800">{formatMoney(p.amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -1452,6 +1510,23 @@ export const Suppliers: React.FC = () => {
                   {formatMoney(viewingGRN.totalAmount)}
                 </span>
               </div>
+
+              {viewingGRN.status === 'CANCELLED' ? (
+                <p className="text-xs font-semibold text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                  This GRN is cancelled. {viewingGRN.notes || ''}
+                </p>
+              ) : isAdmin && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={cancellingGRN}
+                    onClick={() => handleCancelGRN(viewingGRN)}
+                    className="px-4 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition disabled:opacity-50"
+                  >
+                    {cancellingGRN ? 'Cancelling...' : 'Cancel this GRN (entered by mistake)'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

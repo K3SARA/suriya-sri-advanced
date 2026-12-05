@@ -12,6 +12,7 @@ import {
   ProfitAndLossReport,
   Supplier,
   PurchaseOrder,
+  SupplierPayment,
   Expense,
   ExpenseSummary,
   CustomerPayment,
@@ -419,8 +420,10 @@ export const SupplierService = {
     api.put<Supplier>(`/suppliers/${id}`, data).then(r => r.data),
   delete: (id: string) =>
     api.delete(`/suppliers/${id}`).then(r => r.data),
-  recordPayment: (id: string, payload: { amount: number; paymentMethod?: string; notes?: string }) =>
-    api.post<{ message: string; supplier: Supplier }>(`/suppliers/${id}/payments`, payload).then(r => r.data)
+  recordPayment: (id: string, payload: { amount: number; paymentMethod?: string; reference?: string; notes?: string }) =>
+    api.post<{ message: string; supplier: Supplier; payment: SupplierPayment }>(`/suppliers/${id}/payments`, payload).then(r => r.data),
+  getPayments: (id: string) =>
+    api.get<SupplierPayment[]>(`/suppliers/${id}/payments`).then(r => r.data)
 };
 
 export const PurchaseOrderService = {
@@ -435,7 +438,9 @@ export const PurchaseOrderService = {
     paidAmount?: number;
     notes?: string;
     items: { productId: string; quantity: number; costPrice: number }[];
-  }) => api.post<PurchaseOrder>('/purchase-orders', payload).then(r => r.data)
+  }) => api.post<PurchaseOrder>('/purchase-orders', payload).then(r => r.data),
+  cancel: (id: string, reason?: string) =>
+    api.post<PurchaseOrder>(`/purchase-orders/${id}/cancel`, { reason }).then(r => r.data)
 };
 
 export const ExpenseService = {

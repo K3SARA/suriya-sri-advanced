@@ -169,6 +169,7 @@ model LorryLoading {
   totalSalesAmount   Float     @default(0.0)
   cashCollected      Float     @default(0.0)
   creditGiven        Float     @default(0.0)
+  cashHandedOver     Float? // Cash the driver actually handed over at settlement (cashCollected stays the billed cash)
   settledAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -348,6 +349,7 @@ model OrderItem {
   discountPercent Float   @default(0.0) // Item discount percentage
   discountAmount  Float   @default(0.0) // Item discount amount
   lineTotal       Float
+  costPrice       Float? // Product cost at the time of sale (profit reports); empty on bills made before this was stored
 }
 
 model OrderReturn {
@@ -439,6 +441,7 @@ model Supplier {
   products       Product[]
   purchaseOrders PurchaseOrder[]
   users          User[]
+  payments       SupplierPayment[]
 }
 
 model PurchaseOrder {
@@ -832,4 +835,18 @@ model AppConfig {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// Money paid to a supplier against what we owe them (GRN balances are cleared oldest first)
+model SupplierPayment {
+  id            String   @id @default(uuid())
+  paymentNumber String   @unique // e.g. "SPAY-20261205-0001"
+  supplierId    String
+  supplier      Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  amount        Float
+  paymentMethod String   @default("CASH") // CASH, BANK_TRANSFER, CHEQUE
+  reference     String? // Cheque number / bank slip
+  notes         String?
+  paidAt        DateTime @default(now())
+  createdAt     DateTime @default(now())
 }

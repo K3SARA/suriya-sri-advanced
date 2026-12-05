@@ -70,16 +70,27 @@ export const LorrySettlement: React.FC = () => {
 
   const fetchLoading = async (lorryId: string) => {
     try {
-      const active = await LorryService.getCurrentLoading(lorryId);
+      const [active, lorryDetail] = await Promise.all([
+        LorryService.getCurrentLoading(lorryId),
+        LorryService.getById(lorryId).catch(() => null)
+      ]);
       setActiveLoading(active);
 
       if (active) {
+        // What the lorry is actually carrying right now (after sales, transfers, rejected pre-order
+        // items already sent back, etc.). The default return is this, never more.
+        const onLorry = new Map<string, { regular: number; free: number }>();
+        for (const s of lorryDetail?.lorryStocks || []) {
+          onLorry.set(s.productId, { regular: Math.max(0, s.quantity || 0), free: Math.max(0, s.freeQuantity || 0) });
+        }
+
         const rows: ReturnRow[] = active.items.map(item => {
-          const totalOutflow = item.soldQty + (item.freeQty || 0);
+          const totalOutflow = item.soldQty + (item.freeQty || 0) + (item.returnedQty || 0) + (item.returnedFreeQty || 0);
           const totalLoaded = item.loadedQty + (item.loadedFreeQty || 0);
-          const expected = Math.max(0, totalLoaded - totalOutflow);
-          // Default: allocate remaining return to regular stock first, and free stock if remaining > loadedQty
-          const retRegular = Math.min(expected, Math.max(0, item.loadedQty - item.soldQty));
+          const stock = onLorry.get(item.productId);
+          const expected = stock ? stock.regular + stock.free : Math.max(0, totalLoaded - totalOutflow);
+          // Default: regular stock first, then free issue stock
+          const retRegular = stock ? stock.regular : Math.min(expected, Math.max(0, item.loadedQty - item.soldQty - (item.returnedQty || 0)));
           const retFree = Math.max(0, expected - retRegular);
           return {
             productId: item.productId,
@@ -94,6 +105,25 @@ export const LorrySettlement: React.FC = () => {
             returnedFreeQty: retFree
           };
         });
+
+        // Products on the lorry that are not on this loading sheet (e.g. received from another
+        // lorry) must come back too, or they would stay on the lorry after settlement.
+        for (const s of lorryDetail?.lorryStocks || []) {
+          const qty = Math.max(0, s.quantity || 0) + Math.max(0, s.freeQuantity || 0);
+          if (qty <= 0 || rows.some(r => r.productId === s.productId)) continue;
+          rows.push({
+            productId: s.productId,
+            productName: s.product?.name || 'Product',
+            unit: s.product?.unit || '',
+            loadedQty: 0,
+            loadedFreeQty: 0,
+            soldQty: 0,
+            freeQty: 0,
+            expectedRemaining: qty,
+            returnedQty: Math.max(0, s.quantity || 0),
+            returnedFreeQty: Math.max(0, s.freeQuantity || 0)
+          });
+        }
         const expSum = active.expenses?.reduce((acc, e) => acc + e.amount, 0) || 0;
         const netCash = Math.max(0, active.cashCollected - expSum);
         setReturnRows(rows);

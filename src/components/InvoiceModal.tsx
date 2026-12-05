@@ -8,7 +8,8 @@ import {
   Check,
   Loader2,
   Smartphone,
-  Settings
+  Settings,
+  Ban
 } from 'lucide-react';
 import { Order, SystemSettings } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
@@ -43,6 +44,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const [receiptBytes, setReceiptBytes] = useState<Uint8Array | null>(null);
   const [loadedOrder, setLoadedOrder] = useState<Order | null>(order);
   const [loadingDetails, setLoadingDetails] = useState<boolean>(false);
+  const [cancelling, setCancelling] = useState<boolean>(false);
+  const [cancelMessage, setCancelMessage] = useState<{ ok: boolean; lines: string[] } | null>(null);
+  const isAdmin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('distributor_auth_user') || '{}')?.role === 'ADMIN';
+    } catch {
+      return false;
+    }
+  })();
 
   useEffect(() => {
     setLoadedOrder(order);
@@ -72,9 +82,36 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     return () => document.body.classList.remove('invoice-modal-open');
   }, [order]);
 
+  useEffect(() => {
+    setCancelMessage(null);
+  }, [order?.id]);
+
   const activeOrder = loadedOrder || order;
 
   if (!activeOrder) return null;
+
+  const isCancelled = activeOrder.status === 'CANCELLED';
+  // Offline bills that have not reached the server yet have a local id and cannot be cancelled
+  const canCancel = isAdmin && !isCancelled && !!activeOrder.id && !String(activeOrder.id).startsWith('offline_');
+
+  const handleCancelBill = async () => {
+    const ok = window.confirm(
+      `Cancel bill ${activeOrder.orderNumber}?\n\n` +
+      'This puts the goods back in stock, removes what the shop owes for it, gives back any return credit it used, ' +
+      'reverses its empty bottles and voids an uncashed cheque taken with it.\n\nThis cannot be undone.'
+    );
+    if (!ok) return;
+    try {
+      setCancelling(true);
+      const res: any = await OrderService.updateStatus(activeOrder.id, 'CANCELLED');
+      setLoadedOrder({ ...activeOrder, status: 'CANCELLED' } as Order);
+      setCancelMessage({ ok: true, lines: [`Bill ${activeOrder.orderNumber} cancelled.`, ...(res?.cancellationNotes || [])] });
+    } catch (err: any) {
+      setCancelMessage({ ok: false, lines: [err?.response?.data?.error || 'Could not cancel the bill. Check the server connection.'] });
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const items = activeOrder.items || [];
   const returns = activeOrder.returns || [];
@@ -230,6 +267,19 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <span>Print {format === '80mm' ? '80mm' : 'Bill'}</span>
             </button>
 
+            {canCancel && (
+              <button
+                type="button"
+                onClick={handleCancelBill}
+                disabled={cancelling}
+                className="px-2.5 sm:px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                title="Cancel this bill (admin only)"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{cancelling ? 'Cancelling...' : 'Cancel Bill'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -239,6 +289,21 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Cancelled bill / cancellation result */}
+        {(isCancelled || cancelMessage) && (
+          <div className={`px-4 py-2 text-xs font-medium border-b print:hidden ${
+            cancelMessage && !cancelMessage.ok
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-rose-50 text-rose-800 border-rose-200'
+          }`}>
+            {cancelMessage ? (
+              cancelMessage.lines.map((line, i) => <p key={i} className={i === 0 ? 'font-bold' : ''}>{line}</p>)
+            ) : (
+              <p className="font-bold">This bill is cancelled.</p>
+            )}
+          </div>
+        )}
 
         {/* Live Bluetooth Status Banner (if active) */}
         {btStatus && (
@@ -261,6 +326,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         {/* Printable Delivery Note & Invoice Body */}
         {format === 'a4' && <style>{'@media print { @page { size: A4 portrait; margin: 8mm; } }'}</style>}
         <div id="printable-invoice" className="overflow-y-auto bg-slate-100/50 p-2 sm:p-4">
+          {isCancelled && (
+            <div className="mb-2 mx-auto max-w-[320px] text-center border-2 border-rose-600 text-rose-700 font-black tracking-[0.3em] text-sm py-1 rounded-lg print:text-black print:border-black">
+              CANCELLED
+            </div>
+          )}
           {format === '80mm' ? (
             /* ========================================================
                80MM THERMAL RECEIPT LAYOUT (OPTIMIZED FOR BLUETOOTH PRINTERS)

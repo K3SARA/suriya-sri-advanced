@@ -4,6 +4,7 @@ import cors from 'cors';
 import * as path from 'path';
 import * as fs from 'fs';
 import { prisma } from './prisma';
+import { exportAllTables, restoreAllTables, RestoreError } from './backup';
 import {
   hashSecret,
   verifySecret,
@@ -29,6 +30,8 @@ const PORT = process.env.PORT || 4812;
 const HOST = process.env.HOST || '0.0.0.0';
 
 app.use(cors({ origin: '*' }));
+// A full backup can be large: the restore route accepts more than other routes
+app.use('/api/backup/import', express.json({ limit: '300mb' }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
@@ -176,6 +179,10 @@ async function resolveSession(token: string): Promise<AuthSession | null> {
 
 function isAdminOnlyRoute(method: string, routePath: string): boolean {
   if (method === 'PUT' && routePath === '/settings') return true;
+  // Cancelling a goods received note changes stock and the supplier balance
+  if (method === 'POST' && /^\/purchase-orders\/[^/]+\/cancel$/.test(routePath)) return true;
+  // Cancelling a bill reverses stock, balances and cheques
+  if (method === 'PATCH' && /^\/orders\/[^/]+\/status$/.test(routePath)) return true;
   return ADMIN_ONLY_PREFIXES.some(prefix => routePath === prefix || routePath.startsWith(prefix + '/'));
 }
 
@@ -470,6 +477,154 @@ async function remainingReturnableQty(
     })
   ]);
   return Math.max(0, (bought._sum.quantity || 0) - (returned._sum.quantity || 0));
+}
+
+// Average price per unit the customer really paid for a product (after item and bill discounts),
+// over their non-cancelled bills. A return is never credited above this. null = never bought it.
+async function paidUnitPrice(
+  db: { orderItem: typeof prisma.orderItem },
+  customerId: string,
+  productId: string
+): Promise<number | null> {
+  const lines = await db.orderItem.findMany({
+    where: { productId, quantity: { gt: 0 }, order: { customerId, status: { not: 'CANCELLED' } } },
+    select: {
+      quantity: true,
+      lineTotal: true,
+      order: { select: { subtotal: true, discountAmount: true, items: { select: { lineTotal: true } } } }
+    }
+  });
+  let units = 0;
+  let paid = 0;
+  for (const line of lines) {
+    const goodsTotal = line.order.items.reduce((a, i) => a + (i.lineTotal || 0), 0);
+    const afterBillDiscount = Math.max(0, (line.order.subtotal || 0) - (line.order.discountAmount || 0));
+    const factor = goodsTotal > 0 ? Math.min(1, afterBillDiscount / goodsTotal) : 1;
+    units += line.quantity;
+    paid += (line.lineTotal || 0) * factor;
+  }
+  if (units <= 0) return null;
+  return Math.round((paid / units) * 100) / 100;
+}
+
+// A return-only bill pays down what the customer owes, oldest bills first. It is recorded as a
+// RETURN_CREDIT receipt (reference = the return bill number) with allocations, so cancelling the
+// return bill can undo exactly what it paid. Returns the amount applied.
+async function applyReturnCreditToDue(
+  tx: any,
+  customerId: string,
+  currentOutstanding: number,
+  returnAmount: number,
+  dateStr: string,
+  returnOrderNumber: string,
+  lorryId: string | null,
+  collectedBy: string
+): Promise<number> {
+  const creditToApply = Math.min(Math.max(0, currentOutstanding), returnAmount);
+  if (creditToApply <= 0) return 0;
+
+  await tx.customer.update({
+    where: { id: customerId },
+    data: { outstandingBalance: { decrement: creditToApply } }
+  });
+
+  const receipt = await tx.customerPayment.create({
+    data: {
+      receiptNumber: await nextReceiptNumber(tx, dateStr),
+      customerId,
+      amount: creditToApply,
+      paymentMethod: 'RETURN_CREDIT',
+      chequeStatus: null,
+      reference: returnOrderNumber,
+      notes: `Return credit from ${returnOrderNumber} applied to unpaid bills`,
+      collectedBy,
+      lorryId
+    }
+  });
+
+  let remCredit = creditToApply;
+  const unpaidOrders = await tx.order.findMany({
+    where: { customerId, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } },
+    orderBy: { createdAt: 'asc' }
+  });
+  for (const uOrd of unpaidOrders) {
+    if (remCredit <= 0) break;
+    const due = uOrd.balanceAmount > 0 ? uOrd.balanceAmount : Math.max(0, uOrd.netTotal - (uOrd.paidAmount || 0));
+    if (due <= 0) continue;
+    const applyAmt = Math.min(remCredit, due);
+    const newBal = due - applyAmt;
+    await tx.order.update({
+      where: { id: uOrd.id },
+      data: {
+        paidAmount: (uOrd.paidAmount || 0) + applyAmt,
+        balanceAmount: newBal,
+        paymentStatus: newBal <= 0 ? 'PAID' : 'PARTIAL'
+      }
+    });
+    await tx.billPaymentAllocation.create({
+      data: { paymentId: receipt.id, orderId: uOrd.id, amount: applyAmt, notes: `Return credit from ${returnOrderNumber}` }
+    });
+    remCredit -= applyAmt;
+  }
+  return creditToApply;
+}
+
+// Undo what a payment did to the customer's balance and bills (used when it is deleted or its
+// cheque bounces). Money allocated to a bill that has since been CANCELLED was turned into return
+// credit at cancellation, so it is taken back from return credit instead. direction -1 undoes the
+// payment, +1 re-applies it (a bounced cheque that is later cleared).
+async function applyPaymentEffect(tx: any, payment: any, direction: 1 | -1) {
+  const allocations = await tx.billPaymentAllocation.findMany({
+    where: { paymentId: payment.id },
+    include: { order: true }
+  });
+  let allocatedTotal = 0;
+  let viaReturnCredit = 0;
+  for (const alloc of allocations) {
+    allocatedTotal += alloc.amount;
+    const order = alloc.order;
+    if (!order) continue;
+    if (order.status === 'CANCELLED') {
+      viaReturnCredit += alloc.amount;
+      continue;
+    }
+    const newPaid = direction < 0
+      ? Math.max(0, (order.paidAmount || 0) - alloc.amount)
+      : Math.min(order.netTotal, (order.paidAmount || 0) + alloc.amount);
+    const newBal = Math.max(0, order.netTotal - newPaid);
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        paidAmount: newPaid,
+        balanceAmount: newBal,
+        paymentStatus: newPaid <= 0 ? 'UNPAID' : (newBal <= 0 ? 'PAID' : 'PARTIAL')
+      }
+    });
+  }
+  // Bill-time cheques never reduced the balance on their own; their bill simply had nothing due.
+  // Every other payment reduced outstanding by its full amount when it was taken.
+  const owedChange = payment.amount - viaReturnCredit;
+  const customer = await tx.customer.findUnique({ where: { id: payment.customerId } });
+  if (!customer) return;
+  if (direction < 0) {
+    const takeFromCredit = Math.min(customer.returnCreditBalance || 0, viaReturnCredit);
+    await tx.customer.update({
+      where: { id: customer.id },
+      data: {
+        outstandingBalance: { increment: owedChange + (viaReturnCredit - takeFromCredit) },
+        returnCreditBalance: { decrement: takeFromCredit }
+      }
+    });
+  } else {
+    await tx.customer.update({
+      where: { id: customer.id },
+      data: {
+        outstandingBalance: { decrement: owedChange },
+        returnCreditBalance: { increment: viaReturnCredit }
+      }
+    });
+  }
+  return { allocatedTotal };
 }
 
 // Amount actually paid on a bill: cash handed over above the bill total is change given back,
@@ -1281,7 +1436,7 @@ app.post('/api/supplier-portal/dispatch', async (req: Request, res: Response) =>
       };
     });
 
-    const orderNumber = `SUP-DISP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderNumber = `SUP-DISP-${slDateCompact()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const newPO = await prisma.purchaseOrder.create({
       data: {
@@ -1650,6 +1805,18 @@ function getSriLankaNow() {
   const startOfDay = new Date(`${dateStr}T00:00:00.000+05:30`);
   const endOfDay = new Date(`${dateStr}T23:59:59.999+05:30`);
   return { now, dateStr, timeStr, startOfDay, endOfDay };
+}
+
+/** Date as YYYYMMDD in Sri Lanka time, for bill / receipt numbers (the server itself may run in UTC). */
+function slDateCompact(d: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(d);
+  const get = (t: string) => parts.find(p => p.type === t)?.value || '00';
+  return `${get('year')}${get('month')}${get('day')}`;
 }
 
 // 1. GET Rep Attendance Status for Today
@@ -2068,96 +2235,21 @@ app.get('/api/rep/salary-slip/current', async (req: Request, res: Response) => {
 app.get('/api/backup/export', async (_req: Request, res: Response) => {
   try {
     const settings = getSettings();
-    const [
-      users,
-      suppliers,
-      products,
-      routes,
-      lorries,
-      lorryStocks,
-      customers,
-      loadings,
-      orders,
-      customerPayments,
-      billPaymentAllocations,
-      expenses,
-      recipes,
-      productionRuns,
-      employees,
-      attendances,
-      salaryAdvances,
-      payrolls
-    ] = await Promise.all([
-      prisma.user.findMany(),
-      prisma.supplier.findMany(),
-      prisma.product.findMany(),
-      prisma.route.findMany(),
-      prisma.lorry.findMany(),
-      prisma.lorryStock.findMany(),
-      prisma.customer.findMany(),
-      prisma.lorryLoading.findMany({ include: { items: true } }),
-      prisma.order.findMany({ include: { items: true, returns: true } }),
-      prisma.customerPayment.findMany(),
-      prisma.billPaymentAllocation.findMany(),
-      prisma.expense.findMany(),
-      prisma.recipe.findMany({ include: { items: true } }),
-      prisma.productionRun.findMany({ include: { items: true } }),
-      prisma.employee.findMany(),
-      prisma.attendance.findMany(),
-      prisma.salaryAdvance.findMany(),
-      prisma.payroll.findMany()
-    ]);
+    // Every table and every column (see server/backup.ts). Sent without the global JSON replacer
+    // so stored password / PIN hashes survive a restore.
+    const { tables, counts } = await exportAllTables(prisma);
 
     const backupPayload = {
-      version: '1.0.0',
+      version: '2.0.0',
       system: 'Suriya Sri Holdings Management System',
       exportedAt: new Date().toISOString(),
-      counts: {
-        users: users.length,
-        suppliers: suppliers.length,
-        products: products.length,
-        routes: routes.length,
-        lorries: lorries.length,
-        customers: customers.length,
-        loadings: loadings.length,
-        orders: orders.length,
-        payments: customerPayments.length,
-        allocations: billPaymentAllocations.length,
-        expenses: expenses.length,
-        recipes: recipes.length,
-        productionRuns: productionRuns.length,
-        employees: employees.length,
-        attendances: attendances.length,
-        salaryAdvances: salaryAdvances.length,
-        payrolls: payrolls.length
-      },
-      data: {
-        settings,
-        users,
-        suppliers,
-        products,
-        routes,
-        lorries,
-        lorryStocks,
-        customers,
-        loadings,
-        orders,
-        customerPayments,
-        billPaymentAllocations,
-        expenses,
-        recipes,
-        productionRuns,
-        employees,
-        attendances,
-        salaryAdvances,
-        payrolls
-      }
+      counts,
+      data: { settings, tables }
     };
 
     const filename = `distributor_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`;
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Type', 'application/json');
-    // Sent without the global JSON replacer so stored password hashes survive a restore.
     return res.send(JSON.stringify(backupPayload));
   } catch (err: any) {
     console.error('[Backup Export Error]', err);
@@ -2174,6 +2266,27 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid backup format: missing "data" node.' });
     }
 
+    // Version 2 backups: every table and column, restored all-or-nothing
+    if (data.tables && typeof data.tables === 'object') {
+      try {
+        const importedCounts = await restoreAllTables(prisma, data.tables);
+        if (data.settings) {
+          await saveSettings({ ...getSettings(), ...data.settings });
+        }
+        sessionCache.clear();
+        return res.json({
+          success: true,
+          message: 'Backup restored: every table was brought back.',
+          importedCounts
+        });
+      } catch (err: any) {
+        const msg = err instanceof RestoreError ? err.message : (err?.message || String(err));
+        console.error('[Backup Import Error]', err);
+        return res.status(400).json({ error: `Restore stopped and nothing was changed. ${msg}` });
+      }
+    }
+
+    // Older (version 1) backups below
     const {
       settings,
       users = [],
@@ -2400,7 +2513,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
           totalFreeItems: ld.totalFreeItems || 0,
           totalReturnedItems: ld.totalReturnedItems || 0,
           totalSalesAmount: ld.totalSalesAmount || 0,
-          cashCollected: ld.cashCollected || 0
+          cashCollected: ld.cashCollected || 0,
+          cashHandedOver: ld.cashHandedOver ?? null
         },
         create: {
           id: ld.id,
@@ -2415,7 +2529,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
           totalFreeItems: ld.totalFreeItems || 0,
           totalReturnedItems: ld.totalReturnedItems || 0,
           totalSalesAmount: ld.totalSalesAmount || 0,
-          cashCollected: ld.cashCollected || 0
+          cashCollected: ld.cashCollected || 0,
+          cashHandedOver: ld.cashHandedOver ?? null
         }
       });
 
@@ -2502,7 +2617,10 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
               unitPrice: it.unitPrice || 0,
               quantity: it.quantity || 1,
               freeQuantity: it.freeQuantity || 0,
-              lineTotal: it.lineTotal || 0
+              lineTotal: it.lineTotal || 0,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: it.discountAmount || 0,
+              costPrice: it.costPrice ?? null
             },
             create: {
               id: it.id,
@@ -2511,7 +2629,10 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
               unitPrice: it.unitPrice || 0,
               quantity: it.quantity || 1,
               freeQuantity: it.freeQuantity || 0,
-              lineTotal: it.lineTotal || 0
+              lineTotal: it.lineTotal || 0,
+              discountPercent: it.discountPercent || 0,
+              discountAmount: it.discountAmount || 0,
+              costPrice: it.costPrice ?? null
             }
           });
         }
@@ -2968,6 +3089,7 @@ app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
       await tx.lorryLoadingItem.deleteMany();
       await tx.lorryLoading.deleteMany();
       await tx.lorryLocationHistory.deleteMany();
+      await tx.supplierPayment.deleteMany();
       await tx.purchaseOrderItem.deleteMany();
       await tx.purchaseOrder.deleteMany();
       await tx.payroll.deleteMany();
@@ -3649,7 +3771,7 @@ app.put('/api/suppliers/:id', async (req: Request, res: Response) => {
 app.post('/api/suppliers/:id/payments', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { amount } = req.body;
+    const { amount, paymentMethod, reference, notes, paidAt } = req.body;
     const payAmount = parseFloat(amount);
 
     if (isNaN(payAmount) || payAmount <= 0) {
@@ -3657,19 +3779,81 @@ app.post('/api/suppliers/:id/payments', async (req: Request, res: Response) => {
     }
 
     const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id } });
-    const updated = await prisma.supplier.update({
-      where: { id },
-      data: {
-        outstandingBalance: { decrement: payAmount }
+
+    const result = await retryOnNumberConflict(() => prisma.$transaction(async (tx) => {
+      // Never pay more than is owed: checked and deducted in one step
+      const claim = await tx.supplier.updateMany({
+        where: { id, outstandingBalance: { gte: payAmount - 0.005 } },
+        data: { outstandingBalance: { decrement: payAmount } }
+      });
+      if (claim.count === 0) {
+        const current = await tx.supplier.findUnique({ where: { id }, select: { outstandingBalance: true } });
+        const owed = Math.max(0, current?.outstandingBalance || 0);
+        throw new PaymentRejectedError(
+          `${supplier.name} is only owed Rs. ${owed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. ` +
+          `A payment of Rs. ${payAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} is more than that.`
+        );
       }
-    });
+
+      const paymentNumber = await nextSequence(tx.supplierPayment, 'paymentNumber', `SPAY-${slDateCompact()}-`, 4);
+      const payment = await tx.supplierPayment.create({
+        data: {
+          paymentNumber,
+          supplierId: id,
+          amount: payAmount,
+          paymentMethod: typeof paymentMethod === 'string' && paymentMethod.trim() ? paymentMethod.trim().toUpperCase() : 'CASH',
+          reference: typeof reference === 'string' && reference.trim() ? reference.trim() : null,
+          notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+          paidAt: paidAt && !isNaN(new Date(paidAt).getTime()) ? new Date(paidAt) : new Date()
+        }
+      });
+
+      // Clear the oldest unpaid goods-received notes first
+      let remaining = payAmount;
+      const openGrns = await tx.purchaseOrder.findMany({
+        where: { supplierId: id, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } },
+        orderBy: { date: 'asc' }
+      });
+      for (const grn of openGrns) {
+        if (remaining <= 0.005) break;
+        const due = Math.max(0, grn.totalAmount - (grn.paidAmount || 0));
+        if (due <= 0) continue;
+        const apply = Math.min(due, remaining);
+        const newPaid = (grn.paidAmount || 0) + apply;
+        await tx.purchaseOrder.update({
+          where: { id: grn.id },
+          data: {
+            paidAmount: newPaid,
+            paymentStatus: newPaid >= grn.totalAmount - 0.005 ? 'PAID' : 'PARTIAL'
+          }
+        });
+        remaining -= apply;
+      }
+
+      const updatedSupplier = await tx.supplier.findUniqueOrThrow({ where: { id } });
+      return { payment, supplier: updatedSupplier };
+    }));
 
     res.json({
-      message: `Payment of ${payAmount} recorded for ${supplier.name}.`,
-      supplier: updated
+      message: `Payment ${result.payment.paymentNumber} of ${payAmount} recorded for ${supplier.name}.`,
+      supplier: result.supplier,
+      payment: result.payment
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
+  }
+});
+
+// Payment history for a supplier
+app.get('/api/suppliers/:id/payments', async (req: Request, res: Response) => {
+  try {
+    const payments = await prisma.supplierPayment.findMany({
+      where: { supplierId: req.params.id },
+      orderBy: { paidAt: 'desc' }
+    });
+    res.json(payments);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
   }
 });
 
@@ -3786,11 +3970,13 @@ app.post('/api/purchase-orders', async (req: Request, res: Response) => {
       }
 
       const totalAmount = subtotal;
-      const actualPaid = parseFloat(paidAmount !== undefined ? paidAmount : (paymentStatus === 'PAID' ? totalAmount : 0)) || 0;
-      const actualPaymentStatus = paymentStatus || (actualPaid >= totalAmount ? 'PAID' : actualPaid > 0 ? 'PARTIAL' : 'UNPAID');
+      // Paid now: between 0 and the GRN total. The status always follows the amount.
+      const requestedPaid = parseFloat(paidAmount !== undefined && paidAmount !== '' ? paidAmount : (paymentStatus === 'PAID' ? totalAmount : 0)) || 0;
+      const actualPaid = Math.min(totalAmount, Math.max(0, requestedPaid));
+      const actualPaymentStatus = actualPaid >= totalAmount - 0.005 ? 'PAID' : actualPaid > 0 ? 'PARTIAL' : 'UNPAID';
 
       // Auto-generate PO / GRN number
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const dateStr = slDateCompact();
       const orderNumber = await nextSequence(tx.purchaseOrder, 'orderNumber', `GRN-${dateStr}-`, 4);
 
       // 1. Create Purchase Order / GRN
@@ -3873,6 +4059,81 @@ app.post('/api/purchase-orders', async (req: Request, res: Response) => {
       }
 
       return createdPO;
+    });
+
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Cancel a goods received note entered by mistake (admin only): takes its stock back out of the
+// warehouse and removes it from what we owe the supplier. Anything already paid on it stays as a
+// credit with the supplier (their balance goes below zero). The GRN is kept, marked CANCELLED.
+app.post('/api/purchase-orders/:id/cancel', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+
+    const result = await prisma.$transaction(async (tx) => {
+      const grn = await tx.purchaseOrder.findUniqueOrThrow({
+        where: { id },
+        include: { items: { include: { product: true } }, supplier: true }
+      });
+
+      const claim = await tx.purchaseOrder.updateMany({
+        where: { id, status: { not: 'CANCELLED' } },
+        data: { status: 'CANCELLED' }
+      });
+      if (claim.count === 0) {
+        throw new Error(`${grn.orderNumber} is already cancelled.`);
+      }
+
+      for (const item of grn.items) {
+        const product = item.product;
+        if (item.quantity > 0 && product.currentStock < item.quantity) {
+          throw new Error(
+            `Cannot cancel ${grn.orderNumber}: only ${product.currentStock} of "${product.name}" is left in the warehouse, ` +
+            `but this GRN added ${item.quantity}. Some has already been sold or loaded. Use a stock adjustment instead.`
+          );
+        }
+        if ((item.freeQuantity || 0) > 0 && (product.freeStock || 0) < item.freeQuantity) {
+          throw new Error(
+            `Cannot cancel ${grn.orderNumber}: only ${product.freeStock || 0} free issue "${product.name}" is left, ` +
+            `but this GRN added ${item.freeQuantity}. Use a stock adjustment instead.`
+          );
+        }
+        await tx.product.update({
+          where: { id: item.productId },
+          data: {
+            currentStock: item.quantity > 0 ? { decrement: item.quantity } : undefined,
+            freeStock: (item.freeQuantity || 0) > 0 ? { decrement: item.freeQuantity } : undefined
+          }
+        });
+        if (item.quantity + (item.freeQuantity || 0) > 0) {
+          await tx.stockMovement.create({
+            data: {
+              productId: item.productId,
+              type: 'ADJUSTMENT',
+              quantity: -(item.quantity + (item.freeQuantity || 0)),
+              referenceId: grn.orderNumber,
+              notes: `GRN ${grn.orderNumber} cancelled${reason ? `: ${reason}` : ''}`
+            }
+          });
+        }
+      }
+
+      // We no longer owe the GRN total. What was paid on it becomes credit with the supplier.
+      await tx.supplier.update({
+        where: { id: grn.supplierId },
+        data: { outstandingBalance: { decrement: grn.totalAmount } }
+      });
+
+      return tx.purchaseOrder.update({
+        where: { id },
+        data: { notes: [grn.notes, `Cancelled${reason ? `: ${reason}` : ''}`].filter(Boolean).join(' | ') },
+        include: { supplier: true, items: { include: { product: true } } }
+      });
     });
 
     res.json(result);
@@ -4855,9 +5116,17 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
         include: { route: true }
       });
 
-      // Generate Loading Number (e.g. LOAD-20261030-001)
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const loadingNumber = await nextSequence(tx.lorryLoading, 'loadingNumber', `LOAD-${todayStr}-`, 3);
+      // A lorry that is already out (open loading sheet) gets a top-up on that same sheet, so the
+      // evening settlement sees everything it carries. Otherwise a new sheet is started.
+      const openLoading = await tx.lorryLoading.findFirst({
+        where: { lorryId, status: { in: ['LOADED', 'IN_TRANSIT'] } },
+        orderBy: { date: 'desc' },
+        include: { items: true }
+      });
+      const todayStr = slDateCompact();
+      const loadingNumber = openLoading
+        ? openLoading.loadingNumber
+        : await nextSequence(tx.lorryLoading, 'loadingNumber', `LOAD-${todayStr}-`, 3);
 
       // Check warehouse stock availability (respecting stock reserved for PENDING pre-orders)
       const loadProductIds = items.map((i: any) => i.productId).filter(Boolean);
@@ -4893,8 +5162,8 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
         }
       }
 
-      // Create LorryLoading sheet
-      const newLoading = await tx.lorryLoading.create({
+      // Create LorryLoading sheet (or reuse the open one for a top-up)
+      const newLoading = openLoading || await tx.lorryLoading.create({
         data: {
           loadingNumber,
           lorryId,
@@ -4970,26 +5239,39 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
           }
         });
 
-        // 4. Record Loading Item
-        await tx.lorryLoadingItem.create({
-          data: {
-            loadingId: newLoading.id,
-            productId: item.productId,
-            loadedQty: qty,
-            loadedFreeQty: freeQty,
-            soldQty: 0,
-            freeQty: 0,
-            returnedQty: 0,
-            returnedFreeQty: 0,
-            discrepancyQty: 0
-          }
+        // 4. Record Loading Item (a top-up adds to the product's existing line)
+        const existingLine = await tx.lorryLoadingItem.findFirst({
+          where: { loadingId: newLoading.id, productId: item.productId }
         });
+        if (existingLine) {
+          await tx.lorryLoadingItem.update({
+            where: { id: existingLine.id },
+            data: {
+              loadedQty: { increment: qty },
+              loadedFreeQty: { increment: freeQty }
+            }
+          });
+        } else {
+          await tx.lorryLoadingItem.create({
+            data: {
+              loadingId: newLoading.id,
+              productId: item.productId,
+              loadedQty: qty,
+              loadedFreeQty: freeQty,
+              soldQty: 0,
+              freeQty: 0,
+              returnedQty: 0,
+              returnedFreeQty: 0,
+              discrepancyQty: 0
+            }
+          });
+        }
       }
 
       // Update total units count
       return await tx.lorryLoading.update({
         where: { id: newLoading.id },
-        data: { totalLoadedItems: totalLoadedUnits },
+        data: { totalLoadedItems: { increment: totalLoadedUnits } },
         include: {
           lorry: { include: { route: true } },
           items: { include: { product: true } }
@@ -5488,7 +5770,8 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
           unitPrice: itemUnitPrice,
           discountPercent: itemDiscountPercent,
           discountAmount: itemDiscountAmount,
-          lineTotal
+          lineTotal,
+          costPrice: product.costPrice ?? null
         });
 
         // 1. Deduct from Lorry Floating Stock:
@@ -5549,9 +5832,12 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
             }
             returnedOnThisBill.set(ret.productId, alreadyOnThisBill + retQty);
           }
-          const retUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
+          const askedUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
             ? parseFloat(ret.unitPrice)
             : retProduct.unitPrice;
+          // Never credit a return above what this customer actually paid per unit (after discounts)
+          const boughtAt = customer && customer.code !== 'WALK-IN' ? await paidUnitPrice(tx, customer.id, ret.productId) : null;
+          const retUnitPrice = boughtAt !== null ? Math.min(askedUnitPrice, boughtAt) : askedUnitPrice;
           const lineTotal = retQty * retUnitPrice;
           returnAmount += lineTotal;
           const returnType = ret.returnType === 'RESALE' ? 'RESALE' : 'DAMAGE';
@@ -5692,7 +5978,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
       }
 
       // Order number
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const todayStr = slDateCompact();
       const isPureReturn = (!Array.isArray(items) || items.length === 0) && returnAmount > 0;
       const isExchangeOrder = Boolean(req.body.isExchangeOrder) || ((Array.isArray(items) && items.length > 0) && (Array.isArray(returnItems) && returnItems.length > 0));
       const orderPrefix = isPureReturn ? 'RET' : (isExchangeOrder ? 'EXC' : 'ORD');
@@ -5795,14 +6081,9 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         });
       }
 
+      // Return value larger than this bill's goods: it is credit for the customer.
       const billGross = Math.max(0, subtotal - totalDiscountAmount);
-      const surplusReturnCredit = Math.max(0, returnAmount - billGross);
-      if (surplusReturnCredit > 0) {
-        await tx.customer.update({
-          where: { id: customerId },
-          data: { returnCreditBalance: { increment: surplusReturnCredit } }
-        });
-      }
+      let surplusReturnCredit = Math.max(0, returnAmount - billGross);
 
       const creditAmount = balanceAmount;
       if (creditAmount > 0) {
@@ -5811,46 +6092,17 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
           data: { outstandingBalance: { increment: creditAmount } }
         });
       } else if (isPureReturn && returnAmount > 0) {
-        // Direct Return Credit: reduce customer's pending outstanding balance
-        const currentBal = customer.outstandingBalance || 0;
-        const creditToApply = Math.min(currentBal, returnAmount);
-        if (creditToApply > 0) {
-          await tx.customer.update({
-            where: { id: customerId },
-            data: { outstandingBalance: { decrement: creditToApply } }
-          });
+        // Direct Return Credit: first pays down what the customer owes (oldest bills first);
+        // only the part left over becomes return credit for a later bill. Never both.
+        const appliedToDue = await applyReturnCreditToDue(tx, customerId, customer.outstandingBalance || 0, returnAmount, todayStr, orderNumber, lorryId, lorry.driverName || 'Driver');
+        surplusReturnCredit = Math.max(0, surplusReturnCredit - appliedToDue);
+      }
 
-          // Knock off oldest unpaid bills with the return credit
-          let remCredit = creditToApply;
-          const unpaidOrders = await tx.order.findMany({
-            where: {
-              customerId,
-              paymentStatus: { in: ['UNPAID', 'PARTIAL'] },
-              status: { not: 'CANCELLED' }
-            },
-            orderBy: { createdAt: 'asc' }
-          });
-
-          for (const uOrd of unpaidOrders) {
-            if (remCredit <= 0) break;
-            const due = uOrd.balanceAmount > 0 ? uOrd.balanceAmount : Math.max(0, uOrd.netTotal - (uOrd.paidAmount || 0));
-            if (due <= 0) continue;
-            const applyAmt = Math.min(remCredit, due);
-            const newPaid = (uOrd.paidAmount || 0) + applyAmt;
-            const newBal = due - applyAmt;
-            const newStatus = newBal <= 0 ? 'PAID' : 'PARTIAL';
-
-            await tx.order.update({
-              where: { id: uOrd.id },
-              data: {
-                paidAmount: newPaid,
-                balanceAmount: newBal,
-                paymentStatus: newStatus
-              }
-            });
-            remCredit -= applyAmt;
-          }
-        }
+      if (surplusReturnCredit > 0) {
+        await tx.customer.update({
+          where: { id: customerId },
+          data: { returnCreditBalance: { increment: surplusReturnCredit } }
+        });
       }
 
       // 5. Process Previous Bill Clearance (Bill-to-Bill Knock-off collected on this delivery visit)
@@ -5872,6 +6124,9 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
             where: { id: prevBill.orderId }
           });
           if (!targetOrder) continue;
+          if (targetOrder.customerId !== customerId || targetOrder.status === 'CANCELLED') {
+            throw new Error(`Bill ${targetOrder.orderNumber} does not belong to this customer or is cancelled, so it cannot be cleared on this bill.`);
+          }
 
           const currentPaid = targetOrder.paidAmount || 0;
           const currentBal = targetOrder.balanceAmount > 0
@@ -6187,14 +6442,16 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
         // 2. Update loading item line (returned + calculate discrepancy)
         const itemLine = loading.items.find(i => i.productId === ret.productId);
         if (itemLine) {
+          // Units already sent back during the day (e.g. pre-order items a shop rejected) count too
+          const earlierReturned = (itemLine.returnedQty || 0) + (itemLine.returnedFreeQty || 0);
           const totalDispatched = itemLine.soldQty + (itemLine.freeQty || 0);
           const totalLoaded = itemLine.loadedQty + (itemLine.loadedFreeQty || 0);
-          const discrepancy = totalLoaded - (totalDispatched + returnQty + returnFreeQty);
+          const discrepancy = totalLoaded - (totalDispatched + earlierReturned + returnQty + returnFreeQty);
           await tx.lorryLoadingItem.update({
             where: { id: itemLine.id },
             data: {
-              returnedQty: returnQty,
-              returnedFreeQty: returnFreeQty,
+              returnedQty: (itemLine.returnedQty || 0) + returnQty,
+              returnedFreeQty: (itemLine.returnedFreeQty || 0) + returnFreeQty,
               discrepancyQty: discrepancy
             }
           });
@@ -6218,14 +6475,23 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
         });
       }
 
+      // Any other sheet still open for this lorry (two sheets were possible before top-ups were
+      // added to the open sheet) is part of the same trip: close it with this settlement.
+      await tx.lorryLoading.updateMany({
+        where: { lorryId, id: { not: loadingId }, status: { in: ['LOADED', 'IN_TRANSIT'] } },
+        data: { status: 'SETTLED', settledAt: new Date() }
+      });
+
       // Mark Loading Sheet as SETTLED
       const settledLoading = await tx.lorryLoading.update({
         where: { id: loadingId },
         data: {
           status: 'SETTLED',
           settledAt: new Date(),
-          totalReturnedItems: totalReturned + totalReturnedFree,
-          cashCollected: cashHandover !== undefined ? parseFloat(cashHandover) : loading.cashCollected,
+          totalReturnedItems: (loading.totalReturnedItems || 0) + totalReturned + totalReturnedFree,
+          // cashCollected keeps the cash billed on the trip; what was handed over is stored next to it,
+          // so a shortage stays visible instead of being overwritten
+          cashHandedOver: cashHandover !== undefined && Number.isFinite(parseFloat(cashHandover)) ? parseFloat(cashHandover) : null,
           notes: notes?.trim() || loading.notes
         },
         include: {
@@ -6366,7 +6632,7 @@ app.post('/api/lorries/transfer-stock', async (req: Request, res: Response) => {
       }
 
       // Generate Transfer Number (e.g. TRF-20261120-001)
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const dateStr = slDateCompact();
       const transferNumber = await nextSequence(tx.lorryStockTransfer, 'transferNumber', `TRF-${dateStr}-`, 3);
 
       // Create Transfer Header Record
@@ -7127,6 +7393,10 @@ app.get('/api/customers/:id/returnable-products', async (req: Request, res: Resp
       const retQty = returnedQtyMap.get(pId) || 0;
       entry.totalReturnedQty = retQty;
       entry.maxReturnableQty = Math.max(0, entry.totalPurchasedQty - retQty);
+      // Returns are credited at what the shop actually paid per unit (after discounts), the same
+      // figure the bill endpoints cap a return at, so the screen total matches the saved bill.
+      const paidAt = await paidUnitPrice(prisma, id, pId);
+      if (paidAt !== null) entry.latestUnitPrice = Math.min(entry.latestUnitPrice, paidAt);
       result.push(entry);
     }
 
@@ -7171,7 +7441,7 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
     });
 
     // Receipt number: RCPT-YYYYMMDD-XXXX (assigned inside the transaction, retried on a clash)
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const dateStr = slDateCompact();
 
     // Execute in transaction: check + decrement customer balance, create payment receipt,
     // create allocations, update bill balances
@@ -7226,6 +7496,9 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
 
           const targetOrder = await tx.order.findUnique({ where: { id: alloc.orderId } });
           if (!targetOrder) continue;
+          if (targetOrder.customerId !== id || targetOrder.status === 'CANCELLED') {
+            throw new Error(`Bill ${targetOrder.orderNumber} does not belong to this customer or is cancelled, so this payment cannot be put against it.`);
+          }
 
           const currentPaid = targetOrder.paidAmount || 0;
           const currentBal = targetOrder.balanceAmount > 0 ? targetOrder.balanceAmount : Math.max(0, targetOrder.netTotal - currentPaid);
@@ -7358,42 +7631,28 @@ app.delete('/api/customer-payments/:id', async (req: Request, res: Response) => 
       include: { allocations: true }
     });
 
+    if (payment.paymentMethod === 'RETURN_CREDIT') {
+      return res.status(400).json({
+        error: `Receipt ${payment.receiptNumber} is return credit from bill ${payment.reference || ''}. Cancel that return bill instead.`
+      });
+    }
+
+    // A bounced cheque has already been undone (bills reopened, balance restored): deleting it
+    // only removes the record, otherwise the shop would be charged a second time.
+    const alreadyUndone = payment.paymentMethod === 'CHEQUE' && (payment as any).chequeStatus === 'BOUNCED';
+
     await prisma.$transaction(async (tx) => {
-      // Revert allocations from orders
-      for (const alloc of payment.allocations) {
-        const order = await tx.order.findUnique({ where: { id: alloc.orderId } });
-        if (order) {
-          const newPaid = Math.max(0, (order.paidAmount || 0) - alloc.amount);
-          const newBal = Math.max(0, order.netTotal - newPaid);
-          const newStatus = newPaid <= 0 ? 'UNPAID' : (newBal <= 0 ? 'PAID' : 'PARTIAL');
-
-          await tx.order.update({
-            where: { id: order.id },
-            data: {
-              paidAmount: newPaid,
-              balanceAmount: newBal,
-              cashReceived: newPaid,
-              paymentStatus: newStatus
-            }
-          });
-        }
-        await tx.billPaymentAllocation.delete({ where: { id: alloc.id } });
+      if (!alreadyUndone) {
+        await applyPaymentEffect(tx, payment, -1);
       }
-
-      await tx.customer.update({
-        where: { id: payment.customerId },
-        data: {
-          outstandingBalance: { increment: payment.amount }
-        }
-      });
-
-      await tx.customerPayment.delete({
-        where: { id }
-      });
+      await tx.billPaymentAllocation.deleteMany({ where: { paymentId: id } });
+      await tx.customerPayment.delete({ where: { id } });
     });
 
     res.json({
-      message: `Payment receipt ${payment.receiptNumber} voided. Customer balance restored by ${payment.amount}.`
+      message: alreadyUndone
+        ? `Bounced cheque receipt ${payment.receiptNumber} removed. The balance was already restored when it bounced.`
+        : `Payment receipt ${payment.receiptNumber} voided. Customer balance restored by ${payment.amount}.`
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -7559,61 +7818,15 @@ app.put('/api/cheques/:id/status', async (req: Request, res: Response) => {
       }
 
       // If transition to BOUNCED: reverse order payments and restore customer outstanding credit
+      // BOUNCED: reopen the bills it paid and the customer's debt. Bills that were cancelled
+      // are skipped (the shop gave those goods back, so a bounced cheque does not make them owed).
       if (status === 'BOUNCED' && previousStatus !== 'BOUNCED') {
-        for (const alloc of payment.allocations) {
-          const order = alloc.order;
-          if (order) {
-            const newPaid = Math.max(0, (order.paidAmount || 0) - alloc.amount);
-            const newBal = Math.max(0, order.netTotal - newPaid);
-            const newStatus = newPaid <= 0 ? 'UNPAID' : (newBal <= 0 ? 'PAID' : 'PARTIAL');
-
-            await tx.order.update({
-              where: { id: order.id },
-              data: {
-                paidAmount: newPaid,
-                balanceAmount: newBal,
-                paymentStatus: newStatus
-              }
-            });
-          }
-        }
-
-        // Re-open debt on customer balance
-        await tx.customer.update({
-          where: { id: payment.customerId },
-          data: {
-            outstandingBalance: { increment: payment.amount }
-          }
-        });
+        await applyPaymentEffect(tx, payment, -1);
       }
 
-      // If recovering from a BOUNCED state back to PENDING/DEPOSITED/CLEARED
+      // Recovering from BOUNCED back to PENDING/DEPOSITED/CLEARED: apply the payment again
       if (previousStatus === 'BOUNCED' && status !== 'BOUNCED') {
-        for (const alloc of payment.allocations) {
-          const order = alloc.order;
-          if (order) {
-            const newPaid = Math.min(order.netTotal, (order.paidAmount || 0) + alloc.amount);
-            const newBal = Math.max(0, order.netTotal - newPaid);
-            const newStatus = newBal <= 0 ? 'PAID' : 'PARTIAL';
-
-            await tx.order.update({
-              where: { id: order.id },
-              data: {
-                paidAmount: newPaid,
-                balanceAmount: newBal,
-                paymentStatus: newStatus
-              }
-            });
-          }
-        }
-
-        // Decrement customer outstanding balance as cheque is no longer bounced
-        await tx.customer.update({
-          where: { id: payment.customerId },
-          data: {
-            outstandingBalance: { decrement: payment.amount }
-          }
-        });
+        await applyPaymentEffect(tx, payment, 1);
       }
 
       await tx.customerPayment.update({
@@ -7877,7 +8090,8 @@ app.post('/api/orders', async (req: Request, res: Response) => {
           unitPrice: itemUnitPrice,
           discountPercent: itemDiscountPercent,
           discountAmount: itemDiscountAmount,
-          lineTotal
+          lineTotal,
+          costPrice: product.costPrice ?? null
         });
 
         // Deduct from Warehouse Stock (Promotional free units consume freeStock first)
@@ -7943,9 +8157,12 @@ app.post('/api/orders', async (req: Request, res: Response) => {
             }
             returnedOnThisBill.set(ret.productId, alreadyOnThisBill + retQty);
           }
-          const retUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
+          const askedUnitPrice = ret.unitPrice !== undefined && !isNaN(parseFloat(ret.unitPrice)) && parseFloat(ret.unitPrice) >= 0
             ? parseFloat(ret.unitPrice)
             : retProduct.unitPrice;
+          // Never credit a return above what this customer actually paid per unit (after discounts)
+          const boughtAt = customer && customer.code !== 'WALK-IN' ? await paidUnitPrice(tx, customer.id, ret.productId) : null;
+          const retUnitPrice = boughtAt !== null ? Math.min(askedUnitPrice, boughtAt) : askedUnitPrice;
           const retTotal = retQty * retUnitPrice;
           returnAmount += retTotal;
           const returnType = ret.returnType === 'RESALE' ? 'RESALE' : 'DAMAGE';
@@ -8037,7 +8254,8 @@ app.post('/api/orders', async (req: Request, res: Response) => {
       const paidAmount = isCheque
         ? netTotal
         : paidOnBill(cashReceived !== undefined && cashReceived !== '' ? cashReceived : (paymentMethod === 'CASH' ? netTotal : 0), netTotal);
-      const calculatedPaymentStatus = paymentStatus || (paidAmount >= netTotal ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID'));
+      // Always worked out from the money actually received; a status sent by the screen is ignored
+      const calculatedPaymentStatus = (paidAmount >= netTotal ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID'));
       const balanceAmount = Math.max(0, netTotal - paidAmount);
 
       // Enforce Hard Credit Stop for registered customers if credit/unpaid
@@ -8084,7 +8302,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         }
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const todayStr = slDateCompact();
       const isPureReturn = (!Array.isArray(items) || items.length === 0) && returnAmount > 0;
       const isExchangeOrder = Boolean(req.body.isExchangeOrder) || ((Array.isArray(items) && items.length > 0) && (Array.isArray(returnItems) && returnItems.length > 0));
       const orderPrefix = isPureReturn ? 'RET' : (isExchangeOrder ? 'EXC' : 'ORD');
@@ -8228,6 +8446,9 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
           const targetOrder = await tx.order.findUnique({ where: { id: prevBill.orderId } });
           if (!targetOrder) continue;
+          if (targetOrder.customerId !== customer.id || targetOrder.status === 'CANCELLED') {
+            throw new Error(`Bill ${targetOrder.orderNumber} does not belong to this customer or is cancelled, so it cannot be cleared on this bill.`);
+          }
 
           const currentPaid = targetOrder.paidAmount || 0;
           const currentBal = targetOrder.balanceAmount > 0
@@ -8323,60 +8544,8 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         }
       }
 
-      // 8. Auto-verify HR Attendance for Rep & Driver on route billing
-      try {
-        const { startOfDay: startOfToday, timeStr: chkTime } = getSriLankaNow();
-
-        // Auto check-in Rep
-        const repEmp = await getOrLinkRepEmployee(req.body.userId, lorryId);
-        if (repEmp) {
-          const repAtt = await tx.attendance.findFirst({
-            where: { employeeId: repEmp.id, date: { gte: startOfToday } }
-          });
-          if (!repAtt || !repAtt.checkInTime) {
-            await tx.attendance.upsert({
-              where: { employeeId_date: { employeeId: repEmp.id, date: startOfToday } },
-              create: {
-                employeeId: repEmp.id,
-                date: startOfToday,
-                status: 'PRESENT',
-                checkInTime: chkTime,
-                notes: `Auto-verified PRESENT via Route Bill #${newOrder.orderNumber}`
-              },
-              update: {
-                status: 'PRESENT',
-                checkInTime: chkTime
-              }
-            });
-          }
-        }
-
-        // Auto check-in Driver
-        const drvEmp = await getOrLinkDriverEmployee(lorryId);
-        if (drvEmp) {
-          const drvAtt = await tx.attendance.findFirst({
-            where: { employeeId: drvEmp.id, date: { gte: startOfToday } }
-          });
-          if (!drvAtt || !drvAtt.checkInTime) {
-            await tx.attendance.upsert({
-              where: { employeeId_date: { employeeId: drvEmp.id, date: startOfToday } },
-              create: {
-                employeeId: drvEmp.id,
-                date: startOfToday,
-                status: 'PRESENT',
-                checkInTime: chkTime,
-                notes: `Auto-verified PRESENT via Route Bill #${newOrder.orderNumber}`
-              },
-              update: {
-                status: 'PRESENT',
-                checkInTime: chkTime
-              }
-            });
-          }
-        }
-      } catch (attErr) {
-        console.warn('[HR Attendance Auto-Verification Warning]', attErr);
-      }
+      // (No attendance auto check-in here: bills with a lorry are handled by /lorries/:id/bills,
+      // which checks in the rep and driver. A counter sale has no rep or driver to mark present.)
 
       // Auto-fulfill linked pre-orders if specified
       if (Array.isArray(req.body.fulfilledPreOrderIds) && req.body.fulfilledPreOrderIds.length > 0) {
@@ -8411,37 +8580,90 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { status } = req.body;
 
+  if (!['PENDING', 'DELIVERED', 'CANCELLED'].includes(status)) {
+    return res.status(400).json({ error: 'Unknown bill status.' });
+  }
+
   try {
+    const cancellationNotes: string[] = [];
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.order.findUniqueOrThrow({
         where: { id },
-        include: { items: true, customer: true }
+        include: {
+          items: true,
+          returns: true,
+          customer: true,
+          allocations: { include: { payment: true } }
+        }
       });
 
-      if (status === 'CANCELLED' && existing.status !== 'CANCELLED') {
-        for (const item of existing.items) {
-          const restoreQty = item.quantity + (item.freeQuantity || 0);
+      // Cancelling is final: reopening a cancelled bill would not take the stock and money
+      // back out again, and cancelling it a second time would return everything twice.
+      if (existing.status === 'CANCELLED') {
+        throw new Error(
+          status === 'CANCELLED'
+            ? `Bill ${existing.orderNumber} is already cancelled.`
+            : `Bill ${existing.orderNumber} is cancelled and cannot be reopened. Enter a new bill instead.`
+        );
+      }
 
-          // If order was from lorry, return to lorry or warehouse
-          if (existing.lorryId) {
-            await tx.lorryStock.upsert({
+      if (status === 'CANCELLED') {
+        // Claim the bill first, so two cancellations at the same moment cannot both run.
+        const claim = await tx.order.updateMany({
+          where: { id, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED' }
+        });
+        if (claim.count === 0) {
+          throw new Error(`Bill ${existing.orderNumber} is already cancelled.`);
+        }
+
+        const isWalkIn = existing.customer.code === 'WALK-IN';
+
+        // The lorry trip this bill belongs to, if that trip is still open. Once the lorry has been
+        // settled its stock is back in the warehouse, so cancelled goods go to the warehouse too.
+        const openLoading = existing.lorryId
+          ? await tx.lorryLoading.findFirst({
               where: {
-                lorryId_productId: {
-                  lorryId: existing.lorryId,
-                  productId: item.productId
-                }
-              },
-              update: { quantity: { increment: restoreQty } },
-              create: {
                 lorryId: existing.lorryId,
-                productId: item.productId,
-                quantity: restoreQty
-              }
+                status: { in: ['LOADED', 'IN_TRANSIT'] },
+                date: { lte: existing.createdAt }
+              },
+              orderBy: { date: 'desc' },
+              include: { items: true }
+            })
+          : null;
+
+        // 1. Sold goods come back (regular and free issue kept apart)
+        for (const item of existing.items) {
+          const qty = item.quantity || 0;
+          const free = item.freeQuantity || 0;
+          if (qty + free <= 0) continue;
+
+          if (openLoading) {
+            await tx.lorryStock.upsert({
+              where: { lorryId_productId: { lorryId: existing.lorryId!, productId: item.productId } },
+              update: { quantity: { increment: qty }, freeQuantity: { increment: free } },
+              create: { lorryId: existing.lorryId!, productId: item.productId, quantity: qty, freeQuantity: free }
             });
+            const line = openLoading.items.find(li => li.productId === item.productId);
+            if (line) {
+              await tx.lorryLoadingItem.update({
+                where: { id: line.id },
+                data: {
+                  soldQty: Math.max(0, line.soldQty - qty),
+                  freeQty: Math.max(0, (line.freeQty || 0) - free)
+                }
+              });
+              line.soldQty = Math.max(0, line.soldQty - qty);
+              line.freeQty = Math.max(0, (line.freeQty || 0) - free);
+            }
           } else {
             await tx.product.update({
               where: { id: item.productId },
-              data: { currentStock: { increment: restoreQty } }
+              data: {
+                currentStock: qty > 0 ? { increment: qty } : undefined,
+                freeStock: free > 0 ? { increment: free } : undefined
+              }
             });
           }
 
@@ -8449,23 +8671,143 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
             data: {
               productId: item.productId,
               type: 'RETURN',
-              quantity: restoreQty,
+              quantity: qty + free,
               referenceId: existing.orderNumber,
-              notes: `Order cancelled; stock restored (${item.quantity} sold${item.freeQuantity ? ` + ${item.freeQuantity} free promo` : ''})`
+              notes: `Bill cancelled; ${qty} sold${free ? ` + ${free} free` : ''} back to ${openLoading ? 'the lorry' : 'the warehouse'}`
             }
           });
         }
 
-        // Only revert the unpaid credit portion of this bill from customer balance
-        const creditToRevert = existing.balanceAmount > 0
-          ? existing.balanceAmount
-          : (existing.paymentStatus === 'UNPAID' ? existing.netTotal : 0);
+        // 2. Goods the customer returned on this bill go back to them (out of stock again)
+        for (const ret of existing.returns) {
+          const isResale = ret.returnType === 'RESALE';
+          await tx.product.update({
+            where: { id: ret.productId },
+            data: isResale
+              ? { currentStock: { decrement: ret.quantity } }
+              : { damageStock: { decrement: ret.quantity } }
+          });
+          await tx.stockMovement.create({
+            data: {
+              productId: ret.productId,
+              type: isResale ? 'RETURN' : 'DAMAGE_RETURN',
+              quantity: -ret.quantity,
+              referenceId: existing.orderNumber,
+              notes: `Bill cancelled; customer return of ${ret.quantity} reversed`
+            }
+          });
+        }
 
-        if (creditToRevert > 0 && existing.customer.code !== 'WALK-IN') {
+        // 3. Money
+        let billTimeCheque = 0;   // cheque taken with this bill
+        let laterReceipts = 0;    // receipts paid against this bill afterwards (real money)
+        let liveAllocated = 0;    // all allocations except bounced cheques (those already reopened the bill)
+        for (const alloc of existing.allocations) {
+          const p: any = alloc.payment;
+          const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
+          if (!bounced) liveAllocated += alloc.amount;
+          const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && p.notes.endsWith(`Payment for ${existing.orderNumber}`);
+          if (isBillCheque) {
+            billTimeCheque += alloc.amount;
+            if (!p.chequeStatus || p.chequeStatus === 'PENDING' || p.chequeStatus === 'DEPOSITED') {
+              // Not cashed yet: the cheque is void with the bill
+              await tx.billPaymentAllocation.deleteMany({ where: { paymentId: p.id } });
+              await tx.customerPayment.delete({ where: { id: p.id } });
+              cancellationNotes.push(`Cheque ${p.chequeNumber || ''} (receipt ${p.receiptNumber}) voided with the bill - hand it back to the shop.`);
+            } else if (p.chequeStatus === 'CLEARED') {
+              laterReceipts += alloc.amount;
+            }
+          } else if (!bounced) {
+            laterReceipts += alloc.amount;
+          }
+        }
+        const billTimeCash = Math.max(0, (existing.paidAmount || 0) - liveAllocated);
+
+        if (!isWalkIn) {
+          // a. Whatever is still unpaid on this bill is no longer owed
+          const stillOwed = existing.balanceAmount > 0
+            ? existing.balanceAmount
+            : (existing.paymentStatus === 'UNPAID' ? existing.netTotal : 0);
+
+          // b. Return credit this bill used is given back; return credit it created is taken back
+          const billGross = Math.max(0, existing.subtotal - existing.discountAmount);
+          const returnCreditReceipts = await tx.customerPayment.findMany({
+            where: { paymentMethod: 'RETURN_CREDIT', reference: existing.orderNumber, customerId: existing.customerId }
+          });
+          const appliedToDue = returnCreditReceipts.reduce((a, p) => a + p.amount, 0);
+          const createdCredit = Math.max(0, Math.max(0, (existing.returnAmount || 0) - billGross) - appliedToDue);
+
+          // c. A return that paid down older bills: undo that (those bills are owed again)
+          for (const rc of returnCreditReceipts) {
+            await applyPaymentEffect(tx, rc, -1);
+            await tx.billPaymentAllocation.deleteMany({ where: { paymentId: rc.id } });
+            await tx.customerPayment.delete({ where: { id: rc.id } });
+          }
+
+          const cust = await tx.customer.findUniqueOrThrow({ where: { id: existing.customerId } });
+          let credit = (cust.returnCreditBalance || 0) + (existing.appliedCreditAmount || 0) + laterReceipts;
+          const takeBack = Math.min(credit, createdCredit);
+          credit -= takeBack;
+          const owedAgain = createdCredit - takeBack; // credit already spent: owed back
+
           await tx.customer.update({
             where: { id: existing.customerId },
-            data: { outstandingBalance: { decrement: creditToRevert } }
+            data: {
+              outstandingBalance: { increment: owedAgain - stillOwed },
+              returnCreditBalance: credit
+            }
           });
+          if (laterReceipts > 0) {
+            cancellationNotes.push(`Rs. ${laterReceipts.toFixed(2)} already paid on this bill was added to the shop's return credit for its next bill.`);
+          }
+
+          // d. Empty bottles exchanged on this bill
+          const bottleDelta =
+            (existing.deliveredBottles || 0) -
+            (existing.returnedGoodBottles || 0) -
+            (existing.damagedBottles || 0) -
+            (existing.missingBottles || 0);
+          if (bottleDelta !== 0 || (existing.retainedBottles || 0) > 0) {
+            const newBottleBal = Math.max(0, (cust.emptyBottleBalance || 0) - bottleDelta);
+            await tx.customer.update({ where: { id: existing.customerId }, data: { emptyBottleBalance: newBottleBal } });
+            await tx.customerBottleTransaction.create({
+              data: {
+                customerId: existing.customerId,
+                orderId: existing.id,
+                lorryId: existing.lorryId,
+                type: 'ORDER_CANCEL',
+                deliveredFulls: -(existing.deliveredBottles || 0),
+                returnedGood: -(existing.returnedGoodBottles || 0),
+                damagedBottles: -(existing.damagedBottles || 0),
+                missingCharged: -(existing.missingBottles || 0),
+                totalFeeCharged: -(existing.bottleChargeAmount || 0),
+                balanceAfter: newBottleBal,
+                notes: `Bill ${existing.orderNumber} cancelled; bottle exchange reversed`
+              }
+            });
+          }
+        }
+
+        // 4. The lorry's day totals (only while that trip is still open)
+        if (openLoading) {
+          const soldUnits = existing.items.reduce((a, i) => a + (i.quantity || 0), 0);
+          const freeUnits = existing.items.reduce((a, i) => a + (i.freeQuantity || 0), 0);
+          const creditGivenOnBill = Math.max(0, existing.netTotal - billTimeCash - billTimeCheque);
+          await tx.lorryLoading.update({
+            where: { id: openLoading.id },
+            data: {
+              totalSoldItems: Math.max(0, openLoading.totalSoldItems - soldUnits),
+              totalFreeItems: Math.max(0, (openLoading.totalFreeItems || 0) - freeUnits),
+              totalSalesAmount: Math.max(0, openLoading.totalSalesAmount - existing.netTotal),
+              cashCollected: Math.max(0, openLoading.cashCollected - billTimeCash),
+              creditGiven: Math.max(0, openLoading.creditGiven - creditGivenOnBill)
+            }
+          });
+          if (billTimeCash > 0) {
+            cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash on this bill was taken off the lorry's expected cash.`);
+          }
+        } else if (billTimeCash > 0) {
+          cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash was received on this bill. Refund it to the shop if it has not been already.`);
         }
       }
 
@@ -8479,7 +8821,7 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
       });
     });
 
-    res.json(updated);
+    res.json({ ...updated, cancellationNotes });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }
@@ -8694,7 +9036,7 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
       const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId } });
 
       // 2. Generate unique sequential preOrderNumber (e.g. PRE-20261122-0001)
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const dateStr = slDateCompact();
       const preOrderNumber = await nextSequence(tx.preOrder, 'preOrderNumber', `PRE-${dateStr}-`, 4);
 
       // 3. Fetch products & existing PENDING pre-order reservations to enforce stock-only booking
@@ -8856,7 +9198,7 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
       });
 
       if (!loading) {
-        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const todayStr = slDateCompact();
         const loadingNumber = await nextSequence(tx.lorryLoading, 'loadingNumber', `LOAD-${todayStr}-`, 3);
 
         loading = await tx.lorryLoading.create({
@@ -9012,6 +9354,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         discountPercent: number;
         discountAmount: number;
         lineTotal: number;
+        costPrice: number | null;
       }> = [];
 
       for (const poItem of po.items) {
@@ -9045,7 +9388,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             unitPrice: poItem.unitPrice,
             discountPercent: poItem.discountPercent || 0,
             discountAmount: itemDiscAmt,
-            lineTotal
+            lineTotal,
+            costPrice: poItem.product?.costPrice ?? null
           });
 
           // Validate and deduct delivered qty from LorryStock
@@ -9127,7 +9471,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
       // Generate Sales Order (Bill) if at least 1 unit was delivered and not already linked
       let createdOrder: any = null;
       if (deliveredOrderItems.length > 0 && !po.fulfilledOrderId) {
-        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const dateStr = slDateCompact();
         const orderNumber = await nextSequence(tx.order, 'orderNumber', `ORD-${dateStr}-`, 4);
 
         const itemsSubtotal = netTotal;
@@ -9389,7 +9733,7 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
     }, 0);
     const expensesToday = (periodExpenses as any[]).reduce((acc: number, exp: any) => acc + exp.amount, 0);
     const netProfitToday = revenueToday - expensesToday;
-    const creditCollectionsToday = (customerPaymentsPeriod || []).reduce((acc: number, p: any) => acc + p.amount, 0);
+    const creditCollectionsToday = (customerPaymentsPeriod || []).filter((p: any) => p.paymentMethod !== 'RETURN_CREDIT').reduce((acc: number, p: any) => acc + p.amount, 0);
 
     // Lorry fleet status breakdown
     const fleetStatus = (lorries as any[]).map((l: any) => {
@@ -10319,7 +10663,7 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
         const prod = item.product;
         const soldQty = item.quantity;
         const freeQty = item.freeQuantity || 0;
-        const itemCogs = soldQty * prod.costPrice;
+        const itemCogs = soldQty * (item.costPrice ?? prod.costPrice); // cost when sold; older bills fall back to today's cost
         // Cost is NOT counted on free issues (free promotional units are acquired at Rs. 0.00 cost)
         const itemFreeCost = 0;
         const itemLineTotal = item.lineTotal;
@@ -11064,7 +11408,7 @@ app.post('/api/expenses', async (req: Request, res: Response) => {
     }
 
     const expenseDate = date ? new Date(date) : new Date();
-    const todayStr = expenseDate.toISOString().slice(0, 10).replace(/-/g, '');
+    const todayStr = slDateCompact(expenseDate);
     const expenseNumber = await nextSequence(prisma.expense, 'expenseNumber', `EXP-${todayStr}-`, 4);
 
     // Auto-link active loading if lorryId is specified without loadingId
@@ -11422,7 +11766,7 @@ app.post('/api/manufacturing/production-runs', async (req: Request, res: Respons
 
     // Generate batch number BATCH-YYYYMMDD-XXXX
     const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
+    const dateStr = slDateCompact(today);
     const batchNumber = await nextSequence(prisma.productionRun, 'batchNumber', `BATCH-${dateStr}-`, 4);
 
     // Calculate component quantities and costs
@@ -12215,7 +12559,7 @@ app.post('/api/hr/advances', async (req: Request, res: Response) => {
 
     const employee = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } });
 
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const todayStr = slDateCompact();
     const advanceNumber = await nextSequence(prisma.salaryAdvance, 'advanceNumber', `ADV-${todayStr}-`, 4);
     const advanceDate = date ? new Date(date) : new Date();
 
@@ -12510,7 +12854,7 @@ app.post('/api/hr/payroll/generate', async (req: Request, res: Response) => {
     const totalDeductions = advancesDeducted + epfDeduction + totalOtherDeductions;
     const netPayable = Math.max(0, grossEarnings - totalDeductions);
 
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const dateStr = slDateCompact();
     const payslipNumber = await nextSequence(prisma.payroll, 'payslipNumber', `PAY-${parsedYear}${parsedMonth.toString().padStart(2, '0')}-`, 4);
 
     const absentNote = absentDed > 0 ? `Unpaid Absence: -Rs. ${absentDed.toLocaleString()} (${totalUnpaidAbsences} days)` : '';
@@ -12633,7 +12977,7 @@ app.put('/api/hr/payroll/:id/status', async (req: Request, res: Response) => {
 
       // If transitioning to PAID and no expense exists yet, create OPEX record
       if (status === 'PAID' && !existing.expenseId && existing.netPayable > 0) {
-        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const dateStr = slDateCompact();
         const expenseNumber = await nextSequence(tx.expense, 'expenseNumber', `EXP-${dateStr}-`, 4);
 
         const createdExpense = await tx.expense.create({
