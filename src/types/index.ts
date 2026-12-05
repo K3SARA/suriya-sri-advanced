@@ -813,7 +813,7 @@ export interface User {
   id: string;
   username: string;
   fullName: string;
-  role: 'ADMIN' | 'REP' | 'SUPPLIER' | 'LORRY';
+  role: 'ADMIN' | 'OFFICE' | 'REP' | 'SUPPLIER' | 'LORRY';
   /** Session token issued by the server at login (kept with the cached profile for offline use). */
   authToken?: string;
   /** Set when the account still uses a default password and must change it before continuing. */

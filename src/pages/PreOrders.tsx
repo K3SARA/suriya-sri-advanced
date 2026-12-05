@@ -65,7 +65,11 @@ export const PreOrders: React.FC = () => {
   const [confirmTab, setConfirmTab] = useState<'AWAITING' | 'CONFIRMED'>('AWAITING');
   const [confirmTarget, setConfirmTarget] = useState<PreOrder | null>(null);
   const [confirmQuantities, setConfirmQuantities] = useState<Record<string, number>>({});
-  const [confirmPaymentMethod, setConfirmPaymentMethod] = useState<'CASH' | 'CREDIT'>('CASH');
+  const [confirmPaymentMethod, setConfirmPaymentMethod] = useState<'CASH' | 'PARTIAL' | 'CREDIT' | 'CHEQUE'>('CASH');
+  const [confirmCashAmount, setConfirmCashAmount] = useState<string>('');
+  const [confirmChequeNumber, setConfirmChequeNumber] = useState<string>('');
+  const [confirmChequeBank, setConfirmChequeBank] = useState<string>('');
+  const [confirmChequeDate, setConfirmChequeDate] = useState<string>('');
   const [confirmNotes, setConfirmNotes] = useState<string>('');
   const [submittingConfirm, setSubmittingConfirm] = useState<boolean>(false);
 
@@ -639,6 +643,10 @@ export const PreOrders: React.FC = () => {
     });
     setConfirmQuantities(init);
     setConfirmPaymentMethod('CASH');
+    setConfirmCashAmount('');
+    setConfirmChequeNumber('');
+    setConfirmChequeBank('');
+    setConfirmChequeDate(new Date().toLocaleDateString('en-CA'));
     setConfirmNotes('');
     setConfirmTarget(po);
   };
@@ -646,6 +654,21 @@ export const PreOrders: React.FC = () => {
   const handleConfirmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirmTarget) return;
+    const partialCash = parseFloat(confirmCashAmount);
+    if (confirmPaymentMethod === 'PARTIAL') {
+      if (isNaN(partialCash) || partialCash <= 0) {
+        showToast('error', 'Enter the cash amount received now.');
+        return;
+      }
+      if (partialCash >= confirmBillTotal) {
+        showToast('error', 'That covers the whole bill. Choose CASH instead of partial payment.');
+        return;
+      }
+    }
+    if (confirmPaymentMethod === 'CHEQUE' && !confirmChequeNumber.trim()) {
+      showToast('error', 'Enter the cheque number.');
+      return;
+    }
     try {
       setSubmittingConfirm(true);
       const payloadItems = confirmTarget.items.map(item => ({
@@ -655,6 +678,14 @@ export const PreOrders: React.FC = () => {
       const res = await PreOrderService.confirm(confirmTarget.id, {
         items: payloadItems,
         paymentMethod: confirmPaymentMethod,
+        ...(confirmPaymentMethod === 'PARTIAL' ? { cashReceived: partialCash } : {}),
+        ...(confirmPaymentMethod === 'CHEQUE'
+          ? {
+              chequeNumber: confirmChequeNumber.trim(),
+              bankName: confirmChequeBank.trim() || undefined,
+              chequeDate: confirmChequeDate || undefined
+            }
+          : {}),
         notes: confirmNotes.trim() || undefined
       });
       const billInfo = res.order?.orderNumber ? ` (Sale ${res.order.orderNumber} created)` : '';
@@ -671,6 +702,20 @@ export const PreOrders: React.FC = () => {
       setSubmittingConfirm(false);
     }
   };
+
+  // Bill amount for the accepted quantities (same sum the server uses: line discounts, then bill discount)
+  const confirmBillTotal = useMemo(() => {
+    if (!confirmTarget) return 0;
+    let sum = 0;
+    confirmTarget.items.forEach(it => {
+      const accepted = confirmQuantities[it.productId] ?? it.quantity;
+      const unitDisc = it.quantity > 0 ? (it.discountAmount || 0) / it.quantity : 0;
+      sum += Math.max(0, accepted * it.unitPrice - unitDisc * accepted);
+    });
+    const pct = confirmTarget.discountPercentage || 0;
+    const billDisc = pct > 0 ? (sum * pct) / 100 : Math.min(sum, confirmTarget.discountAmount || 0);
+    return Math.max(0, sum - billDisc);
+  }, [confirmTarget, confirmQuantities]);
 
   const confirmTotalSummary = useMemo(() => {
     if (!confirmTarget) return { ordered: 0, accepted: 0, rejected: 0 };
@@ -1754,15 +1799,22 @@ export const PreOrders: React.FC = () => {
                 </div>
               )}
 
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-600">Bill amount (accepted items)</span>
+                <span className="font-mono font-extrabold text-slate-900 text-sm">{formatMoney(confirmBillTotal)}</span>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">Payment Mode</label>
                   <select
                     value={confirmPaymentMethod}
-                    onChange={e => setConfirmPaymentMethod(e.target.value as 'CASH' | 'CREDIT')}
+                    onChange={e => setConfirmPaymentMethod(e.target.value as 'CASH' | 'PARTIAL' | 'CREDIT' | 'CHEQUE')}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none"
                   >
-                    <option value="CASH">CASH (Paid)</option>
+                    <option value="CASH">CASH (Paid in full)</option>
+                    <option value="PARTIAL">PARTIAL (Part cash, rest on credit)</option>
+                    <option value="CHEQUE">CHEQUE (Paid by cheque)</option>
                     <option value="CREDIT">CREDIT (Unpaid Balance)</option>
                   </select>
                 </div>
@@ -1777,6 +1829,69 @@ export const PreOrders: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {confirmPaymentMethod === 'PARTIAL' && (
+                <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label className="text-xs font-bold text-blue-900 block mb-1">Cash received now *</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={confirmCashAmount}
+                      onChange={e => setConfirmCashAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div className="text-xs text-blue-900">
+                    Balance on credit:{' '}
+                    <strong className="font-mono">
+                      {formatMoney(Math.max(0, confirmBillTotal - (parseFloat(confirmCashAmount) || 0)))}
+                    </strong>
+                    <span className="block text-[11px] text-blue-700/80">Added to the shop's outstanding balance.</span>
+                  </div>
+                </div>
+              )}
+
+              {confirmPaymentMethod === 'CHEQUE' && (
+                <div className="p-3 rounded-xl bg-violet-50/60 border border-violet-200/80 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-violet-900 block mb-1">Cheque number *</label>
+                      <input
+                        type="text"
+                        value={confirmChequeNumber}
+                        onChange={e => setConfirmChequeNumber(e.target.value)}
+                        placeholder="e.g. 004512"
+                        className="w-full bg-white border border-violet-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-violet-900 block mb-1">Bank</label>
+                      <input
+                        type="text"
+                        value={confirmChequeBank}
+                        onChange={e => setConfirmChequeBank(e.target.value)}
+                        placeholder="e.g. Commercial Bank"
+                        className="w-full bg-white border border-violet-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-violet-900 block mb-1">Cheque date</label>
+                      <input
+                        type="date"
+                        value={confirmChequeDate}
+                        onChange={e => setConfirmChequeDate(e.target.value)}
+                        className="w-full bg-white border border-violet-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-violet-800">
+                    Cheque for {formatMoney(confirmBillTotal)}. It appears in Cheque Management as pending; if it bounces, the bill becomes unpaid again.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button

@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-react';
 import { User } from '../types';
+import { canOpenTab } from '../utils/access';
 
 interface SidebarProps {
   currentTab: string;
@@ -92,6 +93,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ]
     }
   ];
+
+  // Office admin: drop every screen it may not open, and any section left empty
+  const visibleSections = sections
+    .map(section => ({ ...section, items: section.items.filter(item => canOpenTab(currentUser, item.id)) }))
+    .filter(section => section.items.length > 0);
 
   const handleItemClick = (id: string) => {
     onTabChange(id);
@@ -182,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Sectioned Navigation list */}
         <nav className="px-3 py-2 space-y-4">
-          {sections.map((section, sIdx) => (
+          {visibleSections.map((section, sIdx) => (
             <div key={section.title} className={sIdx > 0 ? 'pt-1' : ''}>
               <div className="px-3 pb-1.5 text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">
                 {section.title}

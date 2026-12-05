@@ -5,7 +5,10 @@ import {
   Truck,
   Receipt,
   RotateCcw,
-  MapPin
+  MapPin,
+  Package,
+  Clock,
+  Users
 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './pages/Dashboard';
@@ -35,6 +38,7 @@ import { InvoiceModal } from './components/InvoiceModal';
 import { ChangePasswordScreen } from './components/ChangePasswordScreen';
 import { AUTH_EXPIRED_EVENT } from './services/api';
 import { Capacitor } from '@capacitor/core';
+import { canOpenTab, isOfficeUser } from './utils/access';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { FontSizeProvider } from './context/FontSizeContext';
 import { Order, User } from './types';
@@ -193,19 +197,33 @@ export const AppContent: React.FC = () => {
     return <LorryDeliveryPortal user={currentUser} onLogout={handleLogout} />;
   }
 
-  const bottomNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'fleet-map', label: 'Map', icon: MapPin },
-    { id: 'lorry-loading', label: 'Load', icon: Truck },
-    { id: 'bill-entry', label: 'Bills', icon: Receipt },
-    { id: 'menu', label: 'Menu', icon: Menu }
-  ];
+  // Office admin (limited login): only its own screens, everywhere
+  const isOffice = isOfficeUser(currentUser);
+  const allowed = (id: string) => canOpenTab(currentUser, id);
+  const openTab = (id: string) => setCurrentTab(allowed(id) ? id : 'dashboard');
+  const activeTab = allowed(currentTab) ? currentTab : 'dashboard';
+
+  const bottomNavItems = isOffice
+    ? [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'inventory', label: 'Stock', icon: Package },
+        { id: 'pre-orders', label: 'Pre-Orders', icon: Clock },
+        { id: 'customers', label: 'Clients', icon: Users },
+        { id: 'menu', label: 'Menu', icon: Menu }
+      ]
+    : [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'fleet-map', label: 'Map', icon: MapPin },
+        { id: 'lorry-loading', label: 'Load', icon: Truck },
+        { id: 'bill-entry', label: 'Bills', icon: Receipt },
+        { id: 'menu', label: 'Menu', icon: Menu }
+      ];
 
   const handleBottomNavClick = (id: string) => {
     if (id === 'menu') {
       setIsMobileDrawerOpen(true);
     } else {
-      setCurrentTab(id);
+      openTab(id);
     }
   };
 
@@ -213,8 +231,8 @@ export const AppContent: React.FC = () => {
     <div className="flex h-screen w-screen overflow-hidden bg-[#F1F3F6] text-[#1D1D1F]">
       {/* Sidebar Navigation (Desktop collapsible, Mobile drawer) */}
       <Sidebar
-        currentTab={currentTab}
-        onTabChange={setCurrentTab}
+        currentTab={activeTab}
+        onTabChange={openTab}
         isOpen={isMobileDrawerOpen}
         onClose={() => setIsMobileDrawerOpen(false)}
         isDesktopOpen={isDesktopSidebarOpen}
@@ -289,22 +307,23 @@ export const AppContent: React.FC = () => {
         </header>
 
         {/* Dynamic Page Views with bottom padding for mobile bar */}
-        <div className={`flex-1 ${currentTab === 'fleet-map' ? 'h-full overflow-hidden flex flex-col' : 'overflow-y-auto'} pb-16 md:pb-0`}>
-          {currentTab === 'dashboard' && (
+        <div className={`flex-1 ${activeTab === 'fleet-map' ? 'h-full overflow-hidden flex flex-col' : 'overflow-y-auto'} pb-16 md:pb-0`}>
+          {activeTab === 'dashboard' && (
             <Dashboard
-              onNavigateToLoading={() => setCurrentTab('lorry-loading')}
-              onNavigateToBillEntry={() => setCurrentTab('bill-entry')}
-              onNavigateToSettlement={() => setCurrentTab('lorry-settlement')}
-              onNavigateToInventory={() => setCurrentTab('inventory')}
-              onNavigateToExpenses={() => setCurrentTab('expenses')}
-              onNavigateToPreOrders={() => setCurrentTab('pre-orders')}
+              onNavigateToLoading={allowed('lorry-loading') ? () => openTab('lorry-loading') : undefined}
+              onNavigateToBillEntry={allowed('bill-entry') ? () => openTab('bill-entry') : undefined}
+              onNavigateToSettlement={allowed('lorry-settlement') ? () => openTab('lorry-settlement') : undefined}
+              onNavigateToInventory={() => openTab('inventory')}
+              onNavigateToExpenses={() => openTab('expenses')}
+              onNavigateToPreOrders={() => openTab('pre-orders')}
               onViewInvoice={(order) => setActiveInvoiceOrder(order)}
             />
           )}
 
-          <div className={currentTab === 'fleet-map' ? 'h-full w-full flex-1 flex flex-col min-h-0' : 'hidden'}>
+          {allowed('fleet-map') && (
+          <div className={activeTab === 'fleet-map' ? 'h-full w-full flex-1 flex flex-col min-h-0' : 'hidden'}>
             <MapView
-              isVisible={currentTab === 'fleet-map'}
+              isVisible={activeTab === 'fleet-map'}
               onNavigateToBillEntry={() => {
                 setCurrentTab('bill-entry');
               }}
@@ -313,64 +332,65 @@ export const AppContent: React.FC = () => {
               }}
             />
           </div>
+          )}
 
-          {currentTab === 'inventory' && (
+          {activeTab === 'inventory' && (
             <Inventory 
-              onNavigateToSuppliers={() => setCurrentTab('suppliers')} 
+              onNavigateToSuppliers={allowed('suppliers') ? () => openTab('suppliers') : undefined} 
               currentUser={currentUser} 
             />
           )}
 
-          {currentTab === 'suppliers' && <Suppliers />}
+          {activeTab === 'suppliers' && <Suppliers />}
 
-          {currentTab === 'manufacturing' && <Manufacturing />}
+          {activeTab === 'manufacturing' && <Manufacturing />}
 
-          {currentTab === 'lorry-loading' && <LorryLoading />}
+          {activeTab === 'lorry-loading' && <LorryLoading />}
 
-          {currentTab === 'bill-entry' && (
+          {activeTab === 'bill-entry' && (
             <BillEntry onViewInvoice={(order) => setActiveInvoiceOrder(order)} />
           )}
 
-          {currentTab === 'pre-orders' && <PreOrders />}
+          {activeTab === 'pre-orders' && <PreOrders />}
 
-          {currentTab === 'rep-billing' && (
+          {activeTab === 'rep-billing' && (
             <RepBilling
               user={currentUser}
               onViewInvoice={(order) => setActiveInvoiceOrder(order)}
-              onExitToMenu={() => setCurrentTab('dashboard')}
+              onExitToMenu={() => openTab('dashboard')}
             />
           )}
 
-          {currentTab === 'lorry-settlement' && <LorrySettlement />}
+          {activeTab === 'lorry-settlement' && <LorrySettlement />}
 
-          {currentTab === 'customers' && (
+          {activeTab === 'customers' && (
             <Customers onViewInvoice={(order) => setActiveInvoiceOrder(order)} />
           )}
 
-          {currentTab === 'hr-payroll' && <HrPayroll />}
+          {activeTab === 'hr-payroll' && <HrPayroll />}
 
-          {currentTab === 'cheques' && (
+          {activeTab === 'cheques' && (
             <Cheques onViewInvoice={(order) => setActiveInvoiceOrder(order)} />
           )}
 
-          {currentTab === 'reports' && <Reports />}
+          {activeTab === 'reports' && <Reports />}
 
-          {currentTab === 'expenses' && <Expenses />}
+          {activeTab === 'expenses' && <Expenses />}
 
-          {currentTab === 'pnl' && <ProfitAndLoss />}
+          {activeTab === 'pnl' && <ProfitAndLoss />}
 
-          {currentTab === 'distributor-performance' && <DistributorPerformance />}
+          {activeTab === 'distributor-performance' && <DistributorPerformance />}
 
-          {currentTab === 'settings' && <Settings />}
+          {activeTab === 'settings' && <Settings />}
 
-          {currentTab === 'bank-controller' && <BankController />}
+          {activeTab === 'bank-controller' && <BankController />}
         </div>
 
         {/* Mobile Bottom Navigation Bar (md:hidden) */}
         <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 py-1.5 flex items-center justify-around z-30 shadow-lg">
           {bottomNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = currentTab === item.id;
+            const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}

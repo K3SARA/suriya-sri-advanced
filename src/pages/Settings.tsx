@@ -101,9 +101,9 @@ export const Settings: React.FC = () => {
   const [savingRep, setSavingRep] = useState(false);
   const [repError, setRepError] = useState<string | null>(null);
 
-  const handleOpenAddRep = () => {
+  const handleOpenAddRep = (role: 'REP' | 'OFFICE' = 'REP') => {
     setIsNewRep(true);
-    setEditingRep({ id: '', username: '', fullName: '', role: 'REP', status: 'ACTIVE' });
+    setEditingRep({ id: '', username: '', fullName: '', role, status: 'ACTIVE' } as User);
     setRepForm({
       fullName: '',
       username: '',
@@ -143,8 +143,14 @@ export const Settings: React.FC = () => {
       setRepError('Full name and username are required.');
       return;
     }
+    const isOffice = editingRep?.role === 'OFFICE';
+    const kind = isOffice ? 'Office admin' : 'Sales Rep';
     if (isNewRep && !repForm.password.trim()) {
-      setRepError('Password is required for a new sales rep.');
+      setRepError(`Password is required for a new ${isOffice ? 'office admin' : 'sales rep'}.`);
+      return;
+    }
+    if (repForm.password.trim() && repForm.password.trim().length < 6) {
+      setRepError('Password must be at least 6 characters.');
       return;
     }
 
@@ -158,46 +164,48 @@ export const Settings: React.FC = () => {
           username: repForm.username.trim().toLowerCase(),
           password: repForm.password.trim(),
           phone: repForm.phone.trim() || undefined,
-          lorryId: repForm.lorryId || undefined,
-          role: 'REP',
-          monthlyTarget: Number(repForm.monthlyTarget) || 0,
-          dailyTarget: Number(repForm.dailyTarget) || 0,
-          targetNewClients: Number(repForm.targetNewClients) || 0
+          lorryId: isOffice ? undefined : (repForm.lorryId || undefined),
+          role: isOffice ? 'OFFICE' : 'REP',
+          monthlyTarget: isOffice ? 0 : Number(repForm.monthlyTarget) || 0,
+          dailyTarget: isOffice ? 0 : Number(repForm.dailyTarget) || 0,
+          targetNewClients: isOffice ? 0 : Number(repForm.targetNewClients) || 0
         });
-        setSaveSuccess(`Sales Rep "${repForm.fullName}" registered successfully!`);
+        setSaveSuccess(`${kind} "${repForm.fullName}" registered successfully!`);
       } else if (editingRep) {
         await AuthService.updateUser(editingRep.id, {
           fullName: repForm.fullName.trim(),
           phone: repForm.phone.trim() || undefined,
-          lorryId: repForm.lorryId || undefined,
+          ...(isOffice ? {} : {
+            lorryId: repForm.lorryId || undefined,
+            monthlyTarget: Number(repForm.monthlyTarget) || 0,
+            dailyTarget: Number(repForm.dailyTarget) || 0,
+            targetNewClients: Number(repForm.targetNewClients) || 0
+          }),
           status: repForm.status,
-          monthlyTarget: Number(repForm.monthlyTarget) || 0,
-          dailyTarget: Number(repForm.dailyTarget) || 0,
-          targetNewClients: Number(repForm.targetNewClients) || 0,
           ...(repForm.password.trim() ? { password: repForm.password.trim() } : {})
         });
-        setSaveSuccess(`Sales Rep "${repForm.fullName}" updated successfully!`);
+        setSaveSuccess(`${kind} "${repForm.fullName}" updated successfully!`);
       }
 
       setTimeout(() => setSaveSuccess(null), 4000);
       setEditingRep(null);
       await loadData();
     } catch (err: any) {
-      setRepError(err.response?.data?.error || err.message || 'Failed to save sales rep');
+      setRepError(err.response?.data?.error || err.message || 'Failed to save the login');
     } finally {
       setSavingRep(false);
     }
   };
 
   const handleDeleteRep = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete or deactivate sales rep "${name}"?`)) {
+    if (!window.confirm(`Are you sure you want to delete or deactivate "${name}"?`)) {
       return;
     }
 
     try {
       setLoading(true);
       await AuthService.deleteUser(id);
-      setSaveSuccess(`Sales rep "${name}" deleted/deactivated.`);
+      setSaveSuccess(`"${name}" deleted/deactivated.`);
       setTimeout(() => setSaveSuccess(null), 4000);
       await loadData();
     } catch (err: any) {
@@ -642,7 +650,7 @@ export const Settings: React.FC = () => {
           </div>
 
           <button
-            onClick={handleOpenAddRep}
+            onClick={() => handleOpenAddRep()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-sm transition self-start sm:self-auto cursor-pointer"
           >
             <UserPlus className="w-4 h-4" /> Add Sales Rep
@@ -662,7 +670,7 @@ export const Settings: React.FC = () => {
               </p>
             </div>
             <button
-              onClick={handleOpenAddRep}
+              onClick={() => handleOpenAddRep()}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition cursor-pointer"
             >
               <UserPlus className="w-4 h-4" /> Add First Sales Rep
@@ -801,6 +809,68 @@ export const Settings: React.FC = () => {
                   </div>
                 );
               })}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 2b: OFFICE ADMIN LOGINS (limited access) */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-5 h-5 text-teal-600" />
+              Office Admin Logins
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Limited office access: Dashboard, Warehouse Stock, Pre-Orders, Clients &amp; Accounts, Cheques, Expenses, and Staff (directory, attendance, advances).
+            </p>
+          </div>
+          <button
+            onClick={() => handleOpenAddRep('OFFICE')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-sm transition self-start sm:self-auto cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" /> Add Office Admin
+          </button>
+        </div>
+
+        {users.filter(u => u.role === 'OFFICE').length === 0 ? (
+          <div className="bg-white border border-dashed border-slate-200 rounded-3xl p-6 text-center text-xs text-slate-400">
+            No office admin logins yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {users.filter(u => u.role === 'OFFICE').map(office => (
+              <div key={office.id} className="bg-white border border-slate-200/80 rounded-3xl p-4 shadow-2xs flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                    {office.fullName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="font-bold text-sm text-slate-900 block leading-tight truncate">{office.fullName}</span>
+                    <span className="text-[11px] font-mono text-slate-400">@{office.username}</span>
+                    <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase ${office.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      {office.status}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => handleOpenEditRep(office)}
+                    title="Edit, reset password or block"
+                    className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-xl transition cursor-pointer"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteRep(office.id, office.fullName)}
+                    title="Delete or deactivate"
+                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -1437,10 +1507,14 @@ export const Settings: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">
-                    {isNewRep ? 'Register New Sales Rep' : 'Edit Sales Rep & Targets'}
+                    {editingRep.role === 'OFFICE'
+                      ? (isNewRep ? 'Register New Office Admin' : 'Edit Office Admin')
+                      : (isNewRep ? 'Register New Sales Rep' : 'Edit Sales Rep & Targets')}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Configure mobile login credentials, route lorry assignment, and sales targets.
+                    {editingRep.role === 'OFFICE'
+                      ? 'Office login with limited access: dashboard, stock, pre-orders, clients, cheques, expenses and staff.'
+                      : 'Configure mobile login credentials, route lorry assignment, and sales targets.'}
                   </p>
                 </div>
               </div>
@@ -1522,6 +1596,7 @@ export const Settings: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {editingRep.role !== 'OFFICE' && (
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
                     Assigned Delivery Lorry
@@ -1539,6 +1614,7 @@ export const Settings: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
@@ -1556,6 +1632,7 @@ export const Settings: React.FC = () => {
               </div>
 
               {/* Targets Subsection */}
+              {editingRep.role !== 'OFFICE' && (
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <div className="flex items-center gap-2">
                   <Target className="w-4 h-4 text-indigo-600" />
@@ -1607,6 +1684,7 @@ export const Settings: React.FC = () => {
                   </div>
                 </div>
               </div>
+              )}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
                 <button
@@ -1622,7 +1700,11 @@ export const Settings: React.FC = () => {
                   className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm transition disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   <Save className="w-4 h-4" />
-                  {savingRep ? 'Saving Rep...' : isNewRep ? 'Register Rep' : 'Update Rep & Targets'}
+                  {savingRep
+                    ? 'Saving...'
+                    : editingRep.role === 'OFFICE'
+                      ? (isNewRep ? 'Register Office Admin' : 'Update Office Admin')
+                      : (isNewRep ? 'Register Rep' : 'Update Rep & Targets')}
                 </button>
               </div>
             </form>

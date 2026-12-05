@@ -190,6 +190,30 @@ function isAdminOnlyRoute(method: string, routePath: string): boolean {
   return ADMIN_ONLY_PREFIXES.some(prefix => routePath === prefix || routePath.startsWith(prefix + '/'));
 }
 
+/**
+ * Office admin: a limited office login. It may use Dashboard, Warehouse Stock, Pre-Orders,
+ * Clients & Accounts, Cheques, Expenses and the staff part of HR (directory, attendance,
+ * salary advances). Everything else is refused here, not only hidden in the menu.
+ */
+function officeMayUse(method: string, routePath: string): boolean {
+  const read = method === 'GET';
+  const starts = (prefix: string) => routePath === prefix || routePath.startsWith(prefix + '/');
+  // HR: staff, attendance and advances only; never payroll / payslips
+  if (starts('/hr')) return !starts('/hr/payroll');
+  if (isAdminOnlyRoute(method, routePath)) return false;
+  // Removed features
+  if (starts('/manufacturing') || starts('/supplier-portal')) return false;
+  if (starts('/reports')) {
+    return read && ['/reports/dashboard-stats', '/reports/empty-bottles', '/reports/customer-balances'].includes(routePath);
+  }
+  // Read-only lists the allowed screens need (supplier names on products, lorries for pre-orders)
+  if (starts('/suppliers') || starts('/purchase-orders') || starts('/routes')) return read;
+  if (starts('/lorries')) return read;
+  if (method === 'POST' && routePath === '/orders') return false; // office bill entry
+  if (starts('/rep')) return false;
+  return true;
+}
+
 app.use('/api', async (req, res, next) => {
   if (req.method === 'OPTIONS' || PUBLIC_API_ROUTES.has(`${req.method} ${req.path}`)) return next();
   if (!isAuthReady()) {
@@ -206,7 +230,11 @@ app.use('/api', async (req, res, next) => {
     if (session.mustChangePassword && !(req.method === 'POST' && req.path === '/auth/change-password')) {
       return res.status(403).json({ error: 'Please change the default password first.', code: 'PASSWORD_CHANGE_REQUIRED' });
     }
-    if (isAdminOnlyRoute(req.method, req.path) && session.role !== 'ADMIN') {
+    if (session.role === 'OFFICE') {
+      if (!officeMayUse(req.method, req.path)) {
+        return res.status(403).json({ error: 'Your office login does not have access to this.', code: 'ADMIN_ONLY' });
+      }
+    } else if (isAdminOnlyRoute(req.method, req.path) && session.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only an administrator can do this.', code: 'ADMIN_ONLY' });
     }
     res.locals.auth = session;
@@ -1074,7 +1102,7 @@ app.post('/api/users', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Username already taken' });
     }
 
-    const validRole = role === 'ADMIN' ? 'ADMIN' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP');
+    const validRole = role === 'ADMIN' ? 'ADMIN' : role === 'OFFICE' ? 'OFFICE' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP');
 
     const user = await prisma.user.create({
       data: {
@@ -1123,7 +1151,7 @@ app.put('/api/users/:id', async (req: Request, res: Response) => {
     const { password, fullName, role, phone, lorryId, supplierId, status, monthlyTarget, dailyTarget, targetNewClients } = req.body;
 
     const target = await prisma.user.findUniqueOrThrow({ where: { id } });
-    const newRole = role ? (role === 'ADMIN' ? 'ADMIN' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP')) : target.role;
+    const newRole = role ? (role === 'ADMIN' ? 'ADMIN' : role === 'OFFICE' ? 'OFFICE' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP')) : target.role;
     const newStatus = status || target.status;
     if (target.role === 'ADMIN' && target.status === 'ACTIVE' && (newRole !== 'ADMIN' || newStatus !== 'ACTIVE') && await isLastActiveAdmin(id)) {
       return res.status(400).json({ error: 'This is the only active admin. Make another user an admin first.' });
@@ -1140,7 +1168,7 @@ app.put('/api/users/:id', async (req: Request, res: Response) => {
       sessionCache.clear();
     }
     if (fullName) data.fullName = String(fullName).trim();
-    if (role) data.role = role === 'ADMIN' ? 'ADMIN' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP');
+    if (role) data.role = role === 'ADMIN' ? 'ADMIN' : role === 'OFFICE' ? 'OFFICE' : (role === 'SUPPLIER' ? 'SUPPLIER' : 'REP');
     if (phone !== undefined) data.phone = phone ? String(phone).trim() : null;
     if (lorryId !== undefined) data.lorryId = lorryId || null;
     if (supplierId !== undefined) data.supplierId = supplierId || null;
@@ -9417,7 +9445,24 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
 app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false, lorryId } = req.body;
+    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false, lorryId, chequeNumber, bankName, chequeDate } = req.body;
+
+    const method = String(paymentMethod || 'CASH').toUpperCase();
+    if (!['CASH', 'CREDIT', 'PARTIAL', 'CHEQUE'].includes(method)) {
+      return res.status(400).json({ error: 'Payment must be CASH, PARTIAL, CREDIT or CHEQUE.' });
+    }
+    const partialCash = method === 'PARTIAL' ? parseFloat(cashReceived) : NaN;
+    if (method === 'PARTIAL' && (isNaN(partialCash) || partialCash < 0)) {
+      return res.status(400).json({ error: 'Enter the cash amount received for a partial payment.' });
+    }
+    const chqNo = typeof chequeNumber === 'string' ? chequeNumber.trim() : '';
+    if (method === 'CHEQUE' && !chqNo) {
+      return res.status(400).json({ error: 'Enter the cheque number.' });
+    }
+    const chqDate = method === 'CHEQUE' && chequeDate ? new Date(chequeDate) : null;
+    if (chqDate && isNaN(chqDate.getTime())) {
+      return res.status(400).json({ error: 'The cheque date is not valid.' });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const po = await tx.preOrder.findUnique({
@@ -9590,10 +9635,14 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
           : Math.min(itemsSubtotal, po.discountAmount || 0);
         const finalNetTotal = Math.max(0, itemsSubtotal - billDiscAmt);
 
-        const method = String(paymentMethod || 'CASH').toUpperCase();
-        const paid = typeof cashReceived === 'number'
-          ? Math.max(0, Math.min(finalNetTotal, cashReceived))
-          : (method === 'CREDIT' ? 0 : finalNetTotal);
+        // CASH and CHEQUE pay the whole bill (a cheque stays PENDING in Cheque Management until it
+        // clears; a bounce re-opens the bill). PARTIAL: the cash entered now, the rest on credit.
+        const isCheque = method === 'CHEQUE';
+        const paid = method === 'CREDIT'
+          ? 0
+          : method === 'PARTIAL'
+            ? Math.max(0, Math.min(finalNetTotal, Math.round(partialCash * 100) / 100))
+            : finalNetTotal;
         const balance = Math.max(0, finalNetTotal - paid);
         const payStatus = balance <= 0 ? 'PAID' : (paid > 0 ? 'PARTIAL' : 'UNPAID');
 
@@ -9606,11 +9655,14 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             status: 'DELIVERED',
             paymentStatus: payStatus,
             paymentMethod: method,
+            chequeNumber: isCheque ? chqNo : null,
+            bankName: isCheque ? (typeof bankName === 'string' && bankName.trim() ? bankName.trim() : null) : null,
+            chequeDate: isCheque ? (chqDate || new Date()) : null,
             subtotal: itemsSubtotal,
             discountPercentage: billDiscPct,
             discountAmount: billDiscAmt,
             netTotal: finalNetTotal,
-            cashReceived: paid,
+            cashReceived: isCheque ? 0 : paid,
             paidAmount: paid,
             balanceAmount: balance,
             notes: `Generated from Pre-Order ${po.preOrderNumber}${notes ? ` | ${notes}` : ''}`,
@@ -9620,6 +9672,33 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             }
           }
         });
+
+        // Cheque: a receipt that Cheque Management tracks, linked to this bill
+        if (isCheque && finalNetTotal > 0) {
+          const chqPayment = await tx.customerPayment.create({
+            data: {
+              receiptNumber: await nextReceiptNumber(tx, dateStr),
+              customerId: po.customerId,
+              amount: finalNetTotal,
+              paymentMethod: 'CHEQUE',
+              chequeNumber: chqNo,
+              bankName: typeof bankName === 'string' && bankName.trim() ? bankName.trim() : null,
+              chequeDate: chqDate || new Date(),
+              chequeStatus: 'PENDING',
+              notes: `Cheque for bill ${orderNumber} (Pre-Order ${po.preOrderNumber})`,
+              collectedBy: confirmedBy || 'Evening Check',
+              lorryId: po.lorryId || null
+            } as any
+          });
+          await tx.billPaymentAllocation.create({
+            data: {
+              paymentId: chqPayment.id,
+              orderId: createdOrder.id,
+              amount: finalNetTotal,
+              notes: `Cheque #${chqNo} for bill ${orderNumber}`
+            }
+          });
+        }
 
         for (const item of deliveredOrderItems) {
           await tx.stockMovement.create({
@@ -9640,8 +9719,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             data: {
               totalSoldItems: { increment: totalDelivered },
               totalReturnedItems: { increment: totalRejected },
-              totalSalesAmount: { increment: netTotal },
-              cashCollected: { increment: paid },
+              totalSalesAmount: { increment: finalNetTotal },
+              cashCollected: { increment: isCheque ? 0 : paid }, // only physical cash
               creditGiven: { increment: balance }
             }
           });

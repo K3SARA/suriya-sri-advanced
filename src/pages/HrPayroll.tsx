@@ -35,6 +35,7 @@ import {
 } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 import { PayslipModal } from '../components/PayslipModal';
+import { storedUserRole } from '../utils/access';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -44,8 +45,13 @@ const MONTH_NAMES = [
 export const HrPayroll: React.FC = () => {
   const { formatMoney } = useCurrency();
 
+  // Office admin login: staff directory, attendance and advances only (no payroll / payslips)
+  const [canSeePayroll] = useState(() => storedUserRole() !== 'OFFICE');
+
   // Active top tab
-  const [activeTab, setActiveTab] = useState<'staff' | 'attendance' | 'advances' | 'payroll'>('staff');
+  const [activeTab, setActiveTabRaw] = useState<'staff' | 'attendance' | 'advances' | 'payroll'>('staff');
+  const setActiveTab = (tab: 'staff' | 'attendance' | 'advances' | 'payroll') =>
+    setActiveTabRaw(tab === 'payroll' && !canSeePayroll ? 'staff' : tab);
 
   // Summary State
   const [summary, setSummary] = useState<HrPayrollSummary | null>(null);
@@ -423,7 +429,9 @@ export const HrPayroll: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Manage distribution employees, daily attendance, cash advances, and monthly salary payslips.
+            {canSeePayroll
+              ? 'Manage distribution employees, daily attendance, cash advances, and monthly salary payslips.'
+              : 'Manage distribution employees, daily attendance and cash advances.'}
           </p>
         </div>
 
@@ -546,6 +554,7 @@ export const HrPayroll: React.FC = () => {
           </div>
         </div>
 
+        {canSeePayroll && (
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
@@ -559,6 +568,7 @@ export const HrPayroll: React.FC = () => {
             <DollarSign className="w-5 h-5" />
           </div>
         </div>
+        )}
       </div>
 
       {/* Clean Segmented Tab Bar */}
@@ -593,6 +603,7 @@ export const HrPayroll: React.FC = () => {
           <span>Salary Advances</span>
         </button>
 
+        {canSeePayroll && (
         <button
           onClick={() => setActiveTab('payroll')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl transition cursor-pointer ${
@@ -602,6 +613,7 @@ export const HrPayroll: React.FC = () => {
           <FileText className="w-4 h-4" />
           <span>Payroll & Payslips</span>
         </button>
+        )}
       </div>
 
       {/* ---------------------------------------------------- */}
