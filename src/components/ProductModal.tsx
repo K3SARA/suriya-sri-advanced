@@ -160,7 +160,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       };
 
       if (product) {
-        await ProductService.update(product.id, payload);
+        // Stock is only set when a product is created; afterwards it changes through
+        // GRNs, loading, bills and Stock Adjust (the values here may be out of date).
+        const { currentStock: _cs, freeStock: _fs, ...editPayload } = payload;
+        await ProductService.update(product.id, editPayload);
       } else {
         await ProductService.create(payload);
       }

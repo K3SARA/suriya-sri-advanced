@@ -647,7 +647,8 @@ export const OfflineSyncService = {
         inFlightSyncIds.add(col.localId);
 
         try {
-          await CustomerService.recordPayment(col.customerId, col.payload);
+          // The queue id goes along as the reference, so a retry after a lost reply is not recorded twice
+          await CustomerService.recordPayment(col.customerId, { ...col.payload, reference: col.localId });
           syncedCount++;
           this.removePendingCollection(col.localId);
           inFlightSyncIds.delete(col.localId);
