@@ -880,6 +880,13 @@ export interface RepWiseSummary {
   periodSales: number;
   periodCash: number;
   periodCredit: number;
+  periodCheque?: number;
+  outstandingNow?: number;
+  cashBills?: number;
+  chequeBills?: number;
+  creditBills?: number;
+  customersBilled?: number;
+  averageBill?: number;
   cashRatio: number;
   ordersCount: number;
   dailyAchievementPercentage: number;
@@ -890,6 +897,10 @@ export interface RepWiseSummary {
 }
 
 export interface RepOrderLog {
+  billType?: 'CASH' | 'CHEQUE' | 'PARTIAL' | 'CREDIT';
+  cashAtBill?: number;
+  chequeAtBill?: number;
+  creditAtBill?: number;
   orderId: string;
   orderNumber: string;
   paperBillNumber?: string | null;
@@ -917,6 +928,8 @@ export interface RepPerformanceReport {
     totalRepSales: number;
     totalRepCash: number;
     totalRepCredit: number;
+    totalRepCheque?: number;
+    totalRepOutstanding?: number;
     totalRepBills: number;
     totalDailyTarget: number;
     totalMonthlyTarget: number;

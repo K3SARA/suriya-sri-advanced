@@ -18,6 +18,7 @@ import {
   Briefcase,
   Award,
   LogOut,
+  KeyRound,
   MapPin,
   Landmark,
   Clock,
@@ -35,6 +36,7 @@ interface SidebarProps {
   onToggleDesktop?: () => void;
   currentUser?: User | null;
   onLogout?: () => void;
+  onChangePassword?: () => void;
 }
 
 interface SidebarSection {
@@ -56,7 +58,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isDesktopOpen = false,
   onToggleDesktop,
   currentUser,
-  onLogout
+  onLogout,
+  onChangePassword
 }) => {
   const sections: SidebarSection[] = [
     {
@@ -84,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'customers', label: 'Clients & Accounts', icon: Users },
         { id: 'hr-payroll', label: 'HR & Payroll', icon: Briefcase, badge: 'Staff', badgeTone: 'pnl' },
         { id: 'cheques', label: 'Cheque Management', icon: CreditCard, badge: 'PDC', badgeTone: 'inward' },
+        { id: 'rep-performance', label: 'Rep Performance', icon: Award, badge: 'Reps', badgeTone: 'pnl' },
         { id: 'bank-controller', label: 'Bank Controller', icon: Landmark, badge: 'Banks', badgeTone: 'pnl' },
         { id: 'expenses', label: 'Expenses & Opex', icon: TrendingDown, badge: 'Outflow', badgeTone: 'expense' },
         { id: 'pnl', label: 'Profit & Loss', icon: TrendingUp, badge: 'P&L', badgeTone: 'pnl' },
@@ -265,17 +269,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {currentUser?.fullName || 'Administrator'}
                 </p>
                 <p className="text-[10px] text-slate-400 font-medium truncate">
-                  Admin Backoffice
+                  {currentUser?.role === 'OFFICE' ? 'Office Admin' : 'Admin Backoffice'}
                 </p>
               </div>
             </div>
-            <button
-              onClick={onLogout}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
-              title="Sign Out to Login Screen"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              {onChangePassword && (
+                <button
+                  onClick={onChangePassword}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#0C3B9B] hover:bg-blue-50 transition cursor-pointer"
+                  title="Change my password"
+                  aria-label="Change my password"
+                >
+                  <KeyRound className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                onClick={onLogout}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                title="Sign Out to Login Screen"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>

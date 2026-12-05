@@ -204,7 +204,7 @@ function officeMayUse(method: string, routePath: string): boolean {
   // Removed features
   if (starts('/manufacturing') || starts('/supplier-portal')) return false;
   if (starts('/reports')) {
-    return read && ['/reports/dashboard-stats', '/reports/empty-bottles', '/reports/customer-balances'].includes(routePath);
+    return read && ['/reports/dashboard-stats', '/reports/empty-bottles', '/reports/customer-balances', '/reports/rep-performance'].includes(routePath);
   }
   // Read-only lists the allowed screens need (supplier names on products, lorries for pre-orders)
   if (starts('/suppliers') || starts('/purchase-orders') || starts('/routes')) return read;
@@ -10402,12 +10402,29 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
       })
     ]);
 
+    // How each bill was paid when it was made: cash now, a cheque, or credit (the rest).
+    // Cheques are not credit: they are counted on their own.
+    const billSplit = (o: any) => {
+      const net = o.netTotal || 0;
+      const cheque = o.paymentMethod === 'CHEQUE' ? net : 0;
+      const cash = cheque > 0 ? 0 : Math.min(net, Math.max(0, o.cashReceived || 0));
+      const credit = Math.max(0, net - cash - cheque);
+      const billType = cheque > 0 ? 'CHEQUE' : credit <= 0.005 ? 'CASH' : cash > 0 ? 'PARTIAL' : 'CREDIT';
+      return { cash, cheque, credit, billType };
+    };
+
     // Build Rep Summaries
     const repSummaries = reps.map(r => {
-      const repOrders = ordersInPeriod.filter(o => o.lorryId === r.lorryId);
+      const repOrders = r.lorryId ? ordersInPeriod.filter(o => o.lorryId === r.lorryId) : [];
       const periodSales = repOrders.reduce((sum, o) => sum + (o.netTotal || 0), 0);
-      const periodCash = repOrders.reduce((sum, o) => sum + Math.min(o.netTotal || 0, o.cashReceived || 0), 0);
-      const periodCredit = Math.max(0, periodSales - periodCash);
+      const periodCash = repOrders.reduce((sum, o) => sum + billSplit(o).cash, 0);
+      const periodCheque = repOrders.reduce((sum, o) => sum + billSplit(o).cheque, 0);
+      const periodCredit = repOrders.reduce((sum, o) => sum + billSplit(o).credit, 0);
+      const outstandingNow = repOrders.reduce((sum, o) => sum + Math.max(0, o.balanceAmount || 0), 0);
+      const cashBills = repOrders.filter(o => billSplit(o).billType === 'CASH').length;
+      const chequeBills = repOrders.filter(o => billSplit(o).billType === 'CHEQUE').length;
+      const creditBills = repOrders.filter(o => ['CREDIT', 'PARTIAL'].includes(billSplit(o).billType)).length;
+      const customersBilled = new Set(repOrders.map(o => o.customerId)).size;
       const cashRatio = periodSales > 0 ? (periodCash / periodSales) * 100 : 0;
       const ordersCount = repOrders.length;
 
@@ -10446,7 +10463,14 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
         targetNewClients,
         periodSales,
         periodCash,
+        periodCheque,
         periodCredit,
+        outstandingNow,
+        cashBills,
+        chequeBills,
+        creditBills,
+        customersBilled,
+        averageBill: ordersCount > 0 ? periodSales / ordersCount : 0,
         cashRatio,
         ordersCount,
         dailyAchievementPercentage,
@@ -10459,8 +10483,13 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
 
     // Build Rep Orders Detailed Log
     const repOrders = ordersInPeriod.map(o => {
-      const rep = reps.find(r => r.lorryId === o.lorryId);
+      const rep = o.lorryId ? reps.find(r => r.lorryId === o.lorryId) : undefined;
+      const split = billSplit(o);
       return {
+        billType: split.billType,
+        cashAtBill: split.cash,
+        chequeAtBill: split.cheque,
+        creditAtBill: split.credit,
         orderId: o.id,
         orderNumber: o.orderNumber,
         paperBillNumber: o.paperBillNumber,
@@ -10488,6 +10517,8 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
     const totalRepSales = repSummaries.reduce((sum, r) => sum + r.periodSales, 0);
     const totalRepCash = repSummaries.reduce((sum, r) => sum + r.periodCash, 0);
     const totalRepCredit = repSummaries.reduce((sum, r) => sum + r.periodCredit, 0);
+    const totalRepCheque = repSummaries.reduce((sum, r) => sum + r.periodCheque, 0);
+    const totalRepOutstanding = repSummaries.reduce((sum, r) => sum + r.outstandingNow, 0);
     const totalRepBills = repSummaries.reduce((sum, r) => sum + r.ordersCount, 0);
     const totalDailyTarget = repSummaries.reduce((sum, r) => sum + r.dailyTarget, 0);
     const totalMonthlyTarget = repSummaries.reduce((sum, r) => sum + r.monthlyTarget, 0);
@@ -10501,6 +10532,8 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
       totalRepSales,
       totalRepCash,
       totalRepCredit,
+      totalRepCheque,
+      totalRepOutstanding,
       totalRepBills,
       totalDailyTarget,
       totalMonthlyTarget,

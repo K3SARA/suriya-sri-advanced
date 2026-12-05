@@ -28,6 +28,7 @@ import { Settings } from './pages/Settings';
 import { Cheques } from './pages/Cheques';
 import { Manufacturing } from './pages/Manufacturing';
 import { HrPayroll } from './pages/HrPayroll';
+import { RepPerformanceSimple } from './pages/RepPerformanceSimple';
 import { Login } from './pages/Login';
 import { RepMobilePortal } from './pages/RepMobilePortal';
 import { SupplierPortal } from './pages/SupplierPortal';
@@ -88,6 +89,7 @@ export const AppContent: React.FC = () => {
     }
   });
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
+  const [showChangePassword, setShowChangePassword] = useState<boolean>(false);
   const { currency } = useCurrency();
 
   const toggleDesktopSidebar = () => {
@@ -239,7 +241,21 @@ export const AppContent: React.FC = () => {
         onToggleDesktop={toggleDesktopSidebar}
         currentUser={currentUser}
         onLogout={handleLogout}
+        onChangePassword={() => setShowChangePassword(true)}
       />
+
+      {showChangePassword && (
+        <ChangePasswordScreen
+          voluntary
+          user={currentUser}
+          onChanged={updated => {
+            setCurrentUser(updated);
+            setShowChangePassword(false);
+          }}
+          onCancel={() => setShowChangePassword(false)}
+          onLogout={handleLogout}
+        />
+      )}
 
       {/* Main Work Area */}
       <main className="flex-1 h-screen overflow-hidden flex flex-col min-w-0">
@@ -380,6 +396,8 @@ export const AppContent: React.FC = () => {
           {activeTab === 'pnl' && <ProfitAndLoss />}
 
           {activeTab === 'distributor-performance' && <DistributorPerformance />}
+
+          {activeTab === 'rep-performance' && <RepPerformanceSimple />}
 
           {activeTab === 'settings' && <Settings />}
 
