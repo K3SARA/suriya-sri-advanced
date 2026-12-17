@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import cors from 'cors';
 import * as path from 'path';
 import * as fs from 'fs';
-import { prisma } from './prisma';
+import { prisma, rawPrisma } from './prisma';
 import { exportAllTables, restoreAllTables, RestoreError } from './backup';
 import {
   hashSecret,
@@ -2366,7 +2366,7 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
     const settings = getSettings();
     // Every table and every column (see server/backup.ts). Sent without the global JSON replacer
     // so stored password / PIN hashes survive a restore.
-    const { tables, counts } = await exportAllTables(prisma);
+    const { tables, counts } = await exportAllTables(rawPrisma);
 
     const backupPayload = {
       version: '2.0.0',
@@ -2398,7 +2398,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
     // Version 2 backups: every table and column, restored all-or-nothing
     if (data.tables && typeof data.tables === 'object') {
       try {
-        const importedCounts = await restoreAllTables(prisma, data.tables);
+        const importedCounts = await restoreAllTables(rawPrisma, data.tables);
         if (data.settings) {
           await saveSettings({ ...getSettings(), ...data.settings });
         }
@@ -3382,6 +3382,8 @@ app.get('/api/products/scan/:code', async (req: Request, res: Response) => {
 app.post('/api/products', async (req: Request, res: Response) => {
   try {
     const { sku, barcode, name, category, unit, unitPrice, costPrice, currentStock, freeStock, minStockAlert, freeRatioBuy, freeRatioGet, isRawMaterial, isReturnableBottle, bottlesPerUnit, bottleDepositFee, supplierId, priceTiers } = req.body;
+    const badNumber = productNumberError(req.body, ["unitPrice","costPrice","currentStock","freeStock","bottleDepositFee","minStockAlert"]);
+    if (badNumber) return res.status(400).json({ error: badNumber });
 
     if (!sku || !name) {
       return res.status(400).json({ error: 'SKU and Name are required.' });
@@ -3466,6 +3468,8 @@ app.put('/api/products/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { sku, barcode, name, category, unit, unitPrice, costPrice, minStockAlert, freeRatioBuy, freeRatioGet, isRawMaterial, isReturnableBottle, bottlesPerUnit, bottleDepositFee, supplierId, priceTiers } = req.body;
+    const badNumber = productNumberError(req.body, ["unitPrice","costPrice","bottleDepositFee","minStockAlert"]);
+    if (badNumber) return res.status(400).json({ error: badNumber });
     const isRaw = isRawMaterial !== undefined ? Boolean(isRawMaterial) : undefined;
 
     if (priceTiers !== undefined && Array.isArray(priceTiers)) {
@@ -3550,6 +3554,10 @@ app.post('/api/products/bulk-import', async (req: Request, res: Response) => {
         const unitPrice = parseFloat(item.unitPrice || 0) || 0;
         const currentStock = parseInt(item.currentStock || 0, 10) || 0;
         const freeStock = parseInt(item.freeStock || 0, 10) || 0;
+        if (costPrice < 0 || unitPrice < 0 || currentStock < 0 || freeStock < 0) {
+          errors.push(`Row ${rowNum} (${sku}): prices and stock cannot be negative.`);
+          continue;
+        }
         const minStockAlert = parseInt(item.minStockAlert || 10, 10) || 10;
         const freeRatioBuy = parseInt(item.freeRatioBuy || 0, 10) || 0;
         const freeRatioGet = parseInt(item.freeRatioGet || 0, 10) || 0;
@@ -3713,6 +3721,21 @@ app.post('/api/products/bulk-import', async (req: Request, res: Response) => {
 });
 
 // Inbound Stock / Adjustment (Supplier Bulk Inward / Physical Count)
+const PRODUCT_NUMBER_LABELS: Record<string, string> = {
+  unitPrice: 'Selling price', costPrice: 'Cost price', currentStock: 'Opening stock', freeStock: 'Free issue stock',
+  bottleDepositFee: 'Bottle deposit', minStockAlert: 'Low stock alert level'
+};
+/** Prices and stock counts on a product can never be negative or non-numbers. */
+function productNumberError(body: any, fields: string[]): string | null {
+  for (const f of fields) {
+    const v = body?.[f];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return `${PRODUCT_NUMBER_LABELS[f] || f} must be 0 or more.`;
+  }
+  return null;
+}
+
 app.post('/api/products/:id/stock-adjust', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { quantity, type, notes, referenceId, isFreeIssue } = req.body;
@@ -3722,6 +3745,10 @@ app.post('/api/products/:id/stock-adjust', async (req: Request, res: Response) =
     const parsedQty = parseInt(quantity, 10);
     if (isNaN(parsedQty) || parsedQty === 0) {
       return res.status(400).json({ error: 'Valid non-zero quantity is required.' });
+    }
+    // Receiving stock always adds; taking stock away is an adjustment, not a negative receipt.
+    if ((type || 'INBOUND') === 'INBOUND' && parsedQty < 0) {
+      return res.status(400).json({ error: 'Received quantity must be above 0. Use Adjust to reduce stock.' });
     }
 
     const updatedProduct = await prisma.$transaction(async (tx) => {
