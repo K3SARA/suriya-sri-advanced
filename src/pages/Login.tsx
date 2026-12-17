@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Lock,
   User as UserIcon,
@@ -184,7 +185,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         />
         <div className="hidden sm:block">
           <span className="text-white font-bold text-xs tracking-tight block">Suriya Sri Holdings</span>
-          <span className="text-amber-300 text-[10px] font-medium block">Nawayalathenna, Katugastota</span>
+          <span className="text-amber-300 text-xs font-medium block">Nawayalathenna, Katugastota</span>
         </div>
       </div>
 
@@ -280,26 +281,23 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               {lorryLoginBusy ? 'Checking PIN...' : 'Enter as Lorry'}
             </button>
 
-            {/* Server Connection Bar */}
-            <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100">
-              <span className="flex items-center gap-1 truncate mr-1">
-                <Server className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span className="font-mono text-slate-700 font-bold truncate">
-                  {getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setServerInputUrl(getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL);
-                  setConnectionTestResult(null);
-                  setShowServerModal(true);
-                }}
-                className="text-blue-600 hover:text-blue-800 font-bold underline shrink-0 cursor-pointer"
-              >
-                Change
-              </button>
-            </div>
+            {/* Server settings: only in the phone apps (the website always uses its own server) */}
+            {Capacitor.isNativePlatform() && (
+              <div className="pt-2 flex justify-center border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerInputUrl(getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL);
+                    setConnectionTestResult(null);
+                    setShowServerModal(true);
+                  }}
+                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-blue-700 font-semibold cursor-pointer py-1"
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  Server settings
+                </button>
+              </div>
+            )}
           </div>
         ) : (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
@@ -336,7 +334,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition"
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-600 transition"
               tabIndex={-1}
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -344,7 +342,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           </div>
 
           {/* Remember Me & Help */}
-          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-400 pt-0.5">
+          <div className="flex items-center justify-between text-xs sm:text-xs text-slate-500 pt-0.5">
             <label className="flex items-center gap-1.5 cursor-pointer hover:text-slate-600 select-none">
               <input
                 type="checkbox"
@@ -363,7 +361,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               disabled={loading}
               className="w-full bg-[#0C3B9B] hover:bg-[#082C78] text-white font-bold text-xs tracking-wide py-2.5 px-8 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-md shadow-[#0C3B9B]/25 border border-[#C59B27]/40 hover:border-[#C59B27] active:scale-[0.98]"
             >
-              {loading ? 'Authenticating...' : 'Log in to Suriya Sri Console'}
+              {loading ? 'Logging in...' : 'Log In'}
             </button>
           </div>
 
@@ -387,30 +385,27 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </div>
           )}
 
-          {/* Server Connection Bar */}
-          <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100">
-            <span className="flex items-center gap-1 truncate mr-1">
-              <Server className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="font-mono text-slate-700 font-bold truncate">
-                {getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setServerInputUrl(getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL);
-                setConnectionTestResult(null);
-                setShowServerModal(true);
-              }}
-              className="text-blue-600 hover:text-blue-800 font-bold underline shrink-0 cursor-pointer"
-            >
-              Change
-            </button>
-          </div>
+          {/* Server settings: only in the phone apps (the website always uses its own server) */}
+          {Capacitor.isNativePlatform() && (
+            <div className="pt-2 flex justify-center border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setServerInputUrl(getCustomServerUrl() || DEFAULT_MOBILE_SERVER_URL);
+                  setConnectionTestResult(null);
+                  setShowServerModal(true);
+                }}
+                className="flex items-center gap-1 text-xs text-slate-500 hover:text-blue-700 font-semibold cursor-pointer py-1"
+              >
+                <Server className="w-3.5 h-3.5" />
+                Server settings
+              </button>
+            </div>
+          )}
 
           {/* Subtext */}
           <div className="text-center pt-1">
-            <span className="text-[11px] text-slate-400 hover:text-slate-600 transition cursor-default">
+            <span className="text-xs text-slate-500 hover:text-slate-600 transition cursor-default">
               Suriya Sri Holdings Management Console
             </span>
           </div>
@@ -419,7 +414,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       </div>
 
       {/* Business Details in bottom bar */}
-      <div className="absolute bottom-4 text-center text-[11px] text-slate-300 font-mono z-10 px-4">
+      <div className="absolute bottom-4 text-center text-xs text-slate-300 font-mono z-10 px-4">
         Suriya Sri Holdings &bull; 431 Madawala Road, Nawayalathenna, Katugastota &bull; Tel: 077 022 2802 / 077 161 6370 / 075 777 8222
       </div>
 
@@ -435,7 +430,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
               <button
                 type="button"
                 onClick={() => setShowServerModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 cursor-pointer"
+                className="text-slate-500 hover:text-slate-600 text-lg leading-none p-1 cursor-pointer"
               >
                 &times;
               </button>
@@ -446,7 +441,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </p>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Server Base URL
               </label>
               <input
@@ -460,19 +455,26 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
             {/* Quick preset buttons */}
             <div className="space-y-1">
-              <span className="text-[10px] text-slate-400 font-semibold uppercase">Presets:</span>
+              <span className="text-xs text-slate-500 font-semibold uppercase">Presets:</span>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
+                  onClick={() => setServerInputUrl(DEFAULT_MOBILE_SERVER_URL)}
+                  className="text-xs px-2 py-1 bg-blue-50 hover:bg-blue-100 rounded font-semibold text-blue-700 cursor-pointer"
+                >
+                  Online server (recommended)
+                </button>
+                <button
+                  type="button"
                   onClick={() => setServerInputUrl('http://192.168.201.15:4812')}
-                  className="text-[11px] px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-mono text-slate-700 cursor-pointer"
+                  className="text-xs px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-mono text-slate-700 cursor-pointer"
                 >
                   Office PC (192.168.201.15)
                 </button>
                 <button
                   type="button"
                   onClick={() => setServerInputUrl('http://10.0.2.2:4812')}
-                  className="text-[11px] px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-mono text-slate-700 cursor-pointer"
+                  className="text-xs px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded font-mono text-slate-700 cursor-pointer"
                 >
                   Android Emulator
                 </button>

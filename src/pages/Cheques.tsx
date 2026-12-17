@@ -231,7 +231,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Cleared / Realized</span>
+            <span>Cleared</span>
           </span>
         );
       case 'BOUNCED':
@@ -268,13 +268,13 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
             <CreditCard className="w-4 h-4" />
-            <span>Finance & Banking Operations</span>
+            <span>Money</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             Cheque Management
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Track, deposit, realize, and reconcile customer cheques collected by sales reps and office counters.
+            Cheques received from shops. Deposit them, then mark each one cleared or bounced.
           </p>
         </div>
 
@@ -296,8 +296,8 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Total In Hand */}
         <div className="p-4 bg-white border border-blue-200/80 rounded-2xl shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
-              In Hand (Pending)
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
+              Not Deposited Yet
             </span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Clock className="w-4 h-4" />
@@ -306,7 +306,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900">
             {formatMoney(stats?.pendingAmount || 0)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
+          <div className="text-xs text-slate-500 mt-1 flex items-center justify-between">
             <span>{stats?.pendingCount || 0} cheques</span>
             {stats && stats.maturedCount > 0 && (
               <span className="text-amber-600 font-bold bg-amber-50 px-1.5 py-0.5 rounded">
@@ -319,7 +319,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Deposited */}
         <div className="p-4 bg-white border border-indigo-200/80 rounded-2xl shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
               In Bank (Deposited)
             </span>
             <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -329,7 +329,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900">
             {formatMoney(stats?.depositedAmount || 0)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-xs text-slate-500 mt-1">
             <span>{stats?.depositedCount || 0} cheques in transit</span>
           </div>
         </div>
@@ -337,8 +337,8 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Cleared */}
         <div className="p-4 bg-white border border-emerald-200/80 rounded-2xl shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">
-              Realized & Cleared
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-600">
+              Cleared
             </span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
@@ -347,7 +347,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900">
             {formatMoney(stats?.clearedAmount || 0)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-xs text-slate-500 mt-1">
             <span>{stats?.clearedCount || 0} cleared into bank</span>
           </div>
         </div>
@@ -355,7 +355,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Bounced */}
         <div className="p-4 bg-white border border-rose-200/80 rounded-2xl shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+            <span className="text-xs font-bold uppercase tracking-wider text-rose-600">
               Bounced / Returned
             </span>
             <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
@@ -365,7 +365,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="text-xl sm:text-2xl font-bold font-mono text-rose-600">
             {formatMoney(stats?.bouncedAmount || 0)}
           </div>
-          <div className="text-[11px] text-rose-500 mt-1 font-semibold">
+          <div className="text-xs text-rose-500 mt-1 font-semibold">
             <span>{stats?.bouncedCount || 0} unpaid / debt restored</span>
           </div>
         </div>
@@ -373,7 +373,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Total Registry */}
         <div className="p-4 bg-slate-900 text-white rounded-2xl shadow-2xs col-span-2 lg:col-span-1 relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Total Cheques
             </span>
             <div className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center">
@@ -383,7 +383,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="text-xl sm:text-2xl font-bold font-mono text-white">
             {formatMoney(stats?.totalAmount || 0)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
+          <div className="text-xs text-slate-500 mt-1">
             <span>{stats?.totalCount || 0} registered cheques</span>
           </div>
         </div>
@@ -395,7 +395,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
           {[
             { id: 'ALL', label: 'All Cheques', count: stats?.totalCount },
-            { id: 'PENDING', label: 'In Hand (Pending)', count: stats?.pendingCount },
+            { id: 'PENDING', label: 'Not Deposited Yet', count: stats?.pendingCount },
             { id: 'DEPOSITED', label: 'Deposited', count: stats?.depositedCount },
             { id: 'CLEARED', label: 'Cleared', count: stats?.clearedCount },
             { id: 'BOUNCED', label: 'Bounced', count: stats?.bouncedCount }
@@ -412,7 +412,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
             >
               <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                <span className={`text-xs px-1.5 py-0.2 rounded-full ${
                   statusFilter === tab.id ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'
                 }`}>
                   {tab.count}
@@ -425,7 +425,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
         {/* Search & Maturity Toggle */}
         <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={search}
@@ -437,7 +437,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -466,15 +466,15 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
       {/* 4. Cheques Table / Cards */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-xs text-slate-400">
+          <div className="p-12 text-center text-xs text-slate-500">
             <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
             Loading Cheques Registry...
           </div>
         ) : filteredCheques.length === 0 ? (
-          <div className="p-12 text-center text-xs text-slate-400 space-y-2">
+          <div className="p-12 text-center text-xs text-slate-500 space-y-2">
             <CreditCard className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="font-bold text-slate-700 text-sm">No cheques found</p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs text-slate-500">
               {search || statusFilter !== 'ALL'
                 ? 'Try adjusting your search query or status filter.'
                 : 'When reps or office billing enters cheques, they will appear here automatically.'}
@@ -484,7 +484,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] uppercase tracking-wider font-bold text-slate-500">
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-xs uppercase tracking-wider font-bold text-slate-500">
                   <th className="py-3 px-4">Cheque Details</th>
                   <th className="py-3 px-4">Customer & Route</th>
                   <th className="py-3 px-4">Maturity Date</th>
@@ -512,10 +512,10 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                             <div className="font-mono font-bold text-slate-900 text-sm">
                               #{chq.chequeNumber || 'N/A'}
                             </div>
-                            <div className="text-[11px] font-semibold text-slate-600">
+                            <div className="text-xs font-semibold text-slate-600">
                               {chq.bankName || 'Unknown Bank'}
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
+                            <div className="text-xs text-slate-500 font-mono">
                               Rcpt: {chq.receiptNumber}
                             </div>
                           </div>
@@ -528,12 +528,12 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                           {chq.customer?.name || 'Walk-in Customer'}
                         </div>
                         {chq.customer?.companyName && (
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs text-slate-500">
                             {chq.customer.companyName}
                           </div>
                         )}
                         {chq.customer?.route && (
-                          <span className="inline-block text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-600 rounded font-medium mt-0.5">
+                          <span className="inline-block text-xs px-1.5 py-0.2 bg-slate-100 text-slate-600 rounded font-medium mt-0.5">
                             📍 {chq.customer.route.name}
                           </span>
                         )}
@@ -544,7 +544,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                         <div className="font-mono font-bold text-slate-800">
                           {chq.chequeDate ? new Date(chq.chequeDate).toLocaleDateString('en-GB') : '—'}
                         </div>
-                        <div className={`text-[10px] font-bold ${
+                        <div className={`text-xs font-bold ${
                           isMatured ? 'text-amber-600' : 'text-blue-600'
                         }`}>
                           {formatMaturityLabel(chq.chequeDate)}
@@ -560,7 +560,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                           <button
                             type="button"
                             onClick={() => onViewInvoice?.(linkedOrder)}
-                            className="text-[10px] text-blue-600 hover:text-blue-800 font-mono font-semibold underline cursor-pointer"
+                            className="text-xs text-blue-600 hover:text-blue-800 font-mono font-semibold underline cursor-pointer"
                             title="View Invoice"
                           >
                             Bill: {linkedOrder.paperBillNumber || linkedOrder.orderNumber}
@@ -572,12 +572,12 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                       <td className="py-3 px-4">
                         {getStatusBadge(status, chq.chequeDate)}
                         {status === 'DEPOSITED' && chq.depositBank && (
-                          <div className="text-[10px] text-slate-500 font-medium mt-0.5 truncate max-w-[140px]">
+                          <div className="text-xs text-slate-500 font-medium mt-0.5 truncate max-w-[140px]">
                             Bank: {chq.depositBank}
                           </div>
                         )}
                         {status === 'BOUNCED' && chq.bounceReason && (
-                          <div className="text-[10px] text-rose-600 font-semibold mt-0.5 truncate max-w-[140px]">
+                          <div className="text-xs text-rose-600 font-semibold mt-0.5 truncate max-w-[140px]">
                             {chq.bounceReason}
                           </div>
                         )}
@@ -586,16 +586,16 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                       {/* Collector / Lorry */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-                          <User className="w-3.5 h-3.5 text-slate-400" />
+                          <User className="w-3.5 h-3.5 text-slate-500" />
                           <span>{chq.collectedBy || 'Sales Rep'}</span>
                         </div>
                         {chq.lorry && (
-                          <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5 font-mono">
-                            <Truck className="w-3 h-3 text-slate-400" />
+                          <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 font-mono">
+                            <Truck className="w-3 h-3 text-slate-500" />
                             <span>{chq.lorry.vehicleNumber}</span>
                           </div>
                         )}
-                        <div className="text-[10px] text-slate-400 font-mono">
+                        <div className="text-xs text-slate-500 font-mono">
                           Recv: {new Date(chq.createdAt).toLocaleDateString('en-GB')}
                         </div>
                       </td>
@@ -647,8 +647,8 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                                 setSelectedCheque(chq);
                                 handleConfirmStatusChange('PENDING');
                               }}
-                              className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                              title="Revert to In Hand (Pending)"
+                              className="p-1 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                              title="Revert to Not Deposited Yet"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
@@ -658,7 +658,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                           <button
                             type="button"
                             onClick={() => openActionModal(chq, 'EDIT')}
-                            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
                             title="Edit Cheque Details"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -685,7 +685,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Deposit Cheque</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Cheque #{selectedCheque.chequeNumber} • {formatMoney(selectedCheque.amount)}
                   </p>
                 </div>
@@ -822,7 +822,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                 </div>
                 <div>
                   <h3 className="font-bold text-rose-700 text-sm">Mark as Bounced / Returned</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Cheque #{selectedCheque.chequeNumber} • {formatMoney(selectedCheque.amount)}
                   </p>
                 </div>
@@ -842,7 +842,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>Automatic Ledger Reversal</span>
               </div>
-              <p className="text-[11px] text-amber-700 leading-relaxed">
+              <p className="text-xs text-amber-700 leading-relaxed">
                 Marking this cheque as bounced will automatically restore{' '}
                 <span className="font-mono font-bold">{formatMoney(selectedCheque.amount)}</span> onto{' '}
                 <span className="font-bold">{selectedCheque.customer?.name}</span>'s credit balance and re-open the associated sales bill as UNPAID.
@@ -927,7 +927,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Edit Cheque Details</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Fix typo in cheque number, bank, or maturity date
                   </p>
                 </div>

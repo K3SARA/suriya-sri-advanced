@@ -729,6 +729,7 @@ export interface LorryWiseSummary {
   ordersCount: number;
   totalAllSales: number;
   totalCashSales: number;
+  totalChequeSales?: number;
   totalCreditSale: number;
   cashRatio: number;
   totalSoldItems: number;
@@ -738,6 +739,7 @@ export interface LorryPerformanceReport {
   summary: {
     totalAllSales: number;
     totalCashSales: number;
+    totalChequeSales?: number;
     totalCreditSale: number;
     totalLoadedItems: number;
     totalSoldItems: number;
@@ -750,6 +752,7 @@ export interface LorryPerformanceReport {
   loadings: (LorryLoading & {
     totalAllSales: number;
     totalCashSales: number;
+    totalChequeSales?: number;
     totalCreditSale: number;
   })[];
 }

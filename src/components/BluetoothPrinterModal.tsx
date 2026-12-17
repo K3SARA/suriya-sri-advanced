@@ -192,25 +192,25 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-sm text-slate-900 leading-tight">Bluetooth Thermal Printer</h3>
-              <p className="text-[10px] text-slate-500">80mm ESC/POS Mobile Receipt</p>
+              <p className="text-xs text-slate-500">80mm ESC/POS Mobile Receipt</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
+            className="p-1.5 text-slate-500 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Pairing Instructions Banner */}
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
           <p className="font-semibold text-slate-800 flex items-center gap-1">
             <Smartphone className="w-3.5 h-3.5 text-blue-600" />
             <span>How to connect your printer:</span>
           </p>
-          <ol className="list-decimal list-inside space-y-0.5 text-[10.5px] text-slate-500 pl-1">
+          <ol className="list-decimal list-inside space-y-0.5 text-xs text-slate-500 pl-1">
             <li>Turn on your portable 80mm thermal printer.</li>
             <li>Go to phone <strong>Settings &rarr; Bluetooth</strong> and Pair (PIN: 0000 or 1234).</li>
             <li>Select the printer below and tap <strong>Print</strong>.</li>
@@ -220,14 +220,14 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
         {/* Paired Device List */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Paired Devices
             </span>
             <button
               type="button"
               onClick={fetchDevices}
               disabled={loading}
-              className="text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1 font-semibold cursor-pointer"
+              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-semibold cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -236,15 +236,15 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
 
           <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
             {loading ? (
-              <div className="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+              <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                 <span>Scanning paired printers...</span>
               </div>
             ) : devices.length === 0 ? (
               <div className="py-5 px-3 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500 space-y-1">
-                <Printer className="w-6 h-6 mx-auto text-slate-400 stroke-[1.5]" />
+                <Printer className="w-6 h-6 mx-auto text-slate-500 stroke-[1.5]" />
                 <p className="font-semibold text-slate-700">No Paired Printers Found</p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-500">
                   Please open Android Bluetooth Settings, pair your printer, and tap Refresh.
                 </p>
               </div>
@@ -272,12 +272,12 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
                         <div className="text-xs truncate flex items-center gap-1.5">
                           <span>{dev.name || 'Unnamed Device'}</span>
                           {dev.isPrinter && (
-                            <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-100 text-indigo-700 font-semibold">
+                            <span className="text-xs px-1 py-0.2 rounded bg-indigo-100 text-indigo-700 font-semibold">
                               Thermal
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                        <div className="text-xs font-mono text-slate-500 truncate">
                           {dev.address}
                         </div>
                       </div>
@@ -304,14 +304,14 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
                 <button
                   type="button"
                   onClick={requestPermission}
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition cursor-pointer"
                 >
                   Allow Nearby Devices
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenSettings}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 text-[11px] font-semibold hover:bg-rose-100 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition cursor-pointer"
                 >
                   Open App Settings
                 </button>

@@ -37,13 +37,13 @@ export const FontSizeModal: React.FC<FontSizeModalProps> = ({ isOpen, onClose })
             </div>
             <div>
               <h3 className="text-xs font-bold text-slate-900 tracking-tight">Display Text Size</h3>
-              <p className="text-[11px] text-slate-400">Scale text for mobile and field readability</p>
+              <p className="text-xs text-slate-500">Scale text for mobile and field readability</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -73,7 +73,7 @@ export const FontSizeModal: React.FC<FontSizeModalProps> = ({ isOpen, onClose })
               <div className="text-base font-extrabold text-slate-900 font-mono tracking-tight">
                 {preset.percentage}%
               </div>
-              <div className="text-[11px] font-bold text-[#0C3B9B] uppercase tracking-wider">
+              <div className="text-xs font-bold text-[#0C3B9B] uppercase tracking-wider">
                 {preset.label}
               </div>
             </div>
@@ -98,7 +98,7 @@ export const FontSizeModal: React.FC<FontSizeModalProps> = ({ isOpen, onClose })
 
           {/* Quick Preset Selector Chips */}
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
               Presets
             </label>
             <div className="grid grid-cols-5 gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/80">
@@ -110,7 +110,7 @@ export const FontSizeModal: React.FC<FontSizeModalProps> = ({ isOpen, onClose })
                     key={level}
                     type="button"
                     onClick={() => setFontSizeLevel(level)}
-                    className={`py-1.5 rounded-lg text-[11px] font-bold transition flex flex-col items-center justify-center cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-xs font-bold transition flex flex-col items-center justify-center cursor-pointer ${
                       isSelected
                         ? 'bg-[#0C3B9B] text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white'
@@ -125,7 +125,7 @@ export const FontSizeModal: React.FC<FontSizeModalProps> = ({ isOpen, onClose })
 
           {/* Live Preview Card */}
           <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Live Preview
             </div>
             <div className="font-bold text-slate-900 truncate">
@@ -186,10 +186,10 @@ export const FontSizeButton: React.FC<{
       >
         <span className="font-extrabold tracking-tight flex items-baseline">
           <span className="text-xs">A</span>
-          <span className="text-[10px] -ml-0.5 font-bold">a</span>
+          <span className="text-xs -ml-0.5 font-bold">a</span>
         </span>
         {showLabel && (
-          <span className="text-[10px] font-mono text-slate-500 font-bold ml-0.5">
+          <span className="text-xs font-mono text-slate-500 font-bold ml-0.5">
             {preset.percentage}%
           </span>
         )}
@@ -206,10 +206,10 @@ export const FontSizeInlineStepper: React.FC = () => {
   return (
     <div className="bg-slate-50 border border-slate-200/80 p-2.5 rounded-2xl space-y-2 shadow-2xs">
       <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-        <span className="flex items-center gap-1.5 text-[11px]">
+        <span className="flex items-center gap-1.5 text-xs">
           <Type className="w-3.5 h-3.5 text-[#0C3B9B]" /> Text Font Size
         </span>
-        <span className="text-[11px] font-bold text-[#0C3B9B] bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 font-mono">
+        <span className="text-xs font-bold text-[#0C3B9B] bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 font-mono">
           {preset.percentage}%
         </span>
       </div>
@@ -232,7 +232,7 @@ export const FontSizeInlineStepper: React.FC = () => {
           type="button"
           onClick={resetFontSize}
           disabled={fontSizeLevel === 'standard'}
-          className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold transition cursor-pointer border ${
+          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
             fontSizeLevel !== 'standard'
               ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
               : 'bg-transparent text-slate-300 border-transparent cursor-not-allowed'

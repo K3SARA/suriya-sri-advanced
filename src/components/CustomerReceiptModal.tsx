@@ -119,13 +119,13 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
             <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
               Suriya Sri Holdings
             </h2>
-            <p className="text-[11px] text-slate-500 font-medium">
+            <p className="text-xs text-slate-500 font-medium">
               431 Madawala Road, Nawayalathenna, Katugastota
             </p>
-            <p className="text-[11px] text-slate-500 font-medium">
+            <p className="text-xs text-slate-500 font-medium">
               Tel: 077 022 2802 / 077 161 6370 / 075 777 8222
             </p>
-            <p className="text-[10.5px] text-slate-500 font-medium">
+            <p className="text-xs text-slate-500 font-medium">
               Email: suriyasriholdings@gmail.com
             </p>
             <div className="mt-2 inline-block px-3 py-1 bg-emerald-50 text-emerald-700 font-mono font-bold text-xs rounded-full border border-emerald-200/60">
@@ -135,14 +135,14 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
 
           {/* Amount Hero */}
           <div className="text-center py-3 bg-slate-50 rounded-2xl border border-slate-100">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
               Amount Received
             </span>
             <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600 font-mono">
               {formatMoney(payment.amount)}
             </span>
             <div className="mt-1 flex items-center justify-center gap-1.5 text-xs text-slate-500 font-semibold">
-              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-mono text-xs">
                 {payment.paymentMethod}
               </span>
               <span>• PAID & SETTLED</span>
@@ -152,7 +152,7 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
           {/* Customer & Payment Meta Details */}
           <div className="space-y-2.5 text-xs">
             <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-400 font-medium">Customer / Client:</span>
+              <span className="text-slate-500 font-medium">Customer / Client:</span>
               <span className="font-bold text-slate-900 text-right">
                 {cust?.name || 'Customer'}
                 {cust?.code ? ` (${cust.code})` : ''}
@@ -161,27 +161,28 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
 
             {cust?.companyName && (
               <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="text-slate-400 font-medium">Company / Store:</span>
+                <span className="text-slate-500 font-medium">Company / Store:</span>
                 <span className="font-semibold text-slate-700 text-right">{cust.companyName}</span>
               </div>
             )}
 
             <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-400 font-medium">Date & Time:</span>
+              <span className="text-slate-500 font-medium">Date & Time:</span>
               <span className="font-medium text-slate-800">
-                {new Date(payment.createdAt).toLocaleString('en-US', {
+                {new Date(payment.createdAt).toLocaleString('en-GB', {
                   month: 'short',
                   day: 'numeric',
                   year: 'numeric',
                   hour: '2-digit',
-                  minute: '2-digit'
+                  minute: '2-digit',
+                  hour12: true
                 })}
               </span>
             </div>
 
             {payment.chequeNumber && (
               <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="text-slate-400 font-medium">Cheque Number:</span>
+                <span className="text-slate-500 font-medium">Cheque Number:</span>
                 <span className="font-mono font-bold text-blue-700">
                   {payment.chequeNumber} {payment.bankName ? `(${payment.bankName})` : ''}
                 </span>
@@ -190,31 +191,31 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
 
             {payment.reference && (
               <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="text-slate-400 font-medium">Reference Slip:</span>
+                <span className="text-slate-500 font-medium">Reference Slip:</span>
                 <span className="font-mono font-bold text-purple-700">{payment.reference}</span>
               </div>
             )}
 
             {payment.collectedBy && (
               <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="text-slate-400 font-medium">Collected By:</span>
+                <span className="text-slate-500 font-medium">Collected By:</span>
                 <span className="font-semibold text-slate-800">{payment.collectedBy}</span>
               </div>
             )}
 
             {payment.notes && (
               <div className="py-1.5 border-b border-slate-100">
-                <span className="text-slate-400 font-medium block mb-0.5">Remarks:</span>
+                <span className="text-slate-500 font-medium block mb-0.5">Remarks:</span>
                 <span className="text-slate-700 italic">{payment.notes}</span>
               </div>
             )}
           </div>
 
           {/* Footer acknowledgement */}
-          <div className="pt-4 text-center text-[10px] text-slate-400 border-t border-dashed border-slate-200 space-y-1">
+          <div className="pt-4 text-center text-xs text-slate-500 border-t border-dashed border-slate-200 space-y-1">
             <p>Thank you for your business & prompt settlement.</p>
-            <p className="font-mono text-[9px]">Authorized System Generated Voucher</p>
-            <div className="pt-2 text-[9px] text-slate-500 font-mono">
+            <p className="font-mono text-xs">Authorized System Generated Voucher</p>
+            <div className="pt-2 text-xs text-slate-500 font-mono">
               <p className="font-semibold">Powered By J&amp;co. Software Solution</p>
               <p>+94 77 065 4279</p>
             </div>

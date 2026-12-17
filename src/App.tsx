@@ -40,7 +40,7 @@ import { ChangePasswordScreen } from './components/ChangePasswordScreen';
 import { AUTH_EXPIRED_EVENT } from './services/api';
 import { Capacitor } from '@capacitor/core';
 import { canOpenTab, isOfficeUser } from './utils/access';
-import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
+import { CurrencyProvider } from './context/CurrencyContext';
 import { FontSizeProvider } from './context/FontSizeContext';
 import { Order, User } from './types';
 
@@ -90,7 +90,18 @@ export const AppContent: React.FC = () => {
   });
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
   const [showChangePassword, setShowChangePassword] = useState<boolean>(false);
-  const { currency } = useCurrency();
+  // Real connection state for the header badge
+  const [isNetworkOnline, setIsNetworkOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  useEffect(() => {
+    const up = () => setIsNetworkOnline(true);
+    const down = () => setIsNetworkOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
 
   const toggleDesktopSidebar = () => {
     setIsDesktopSidebarOpen(prev => {
@@ -284,12 +295,9 @@ export const AppContent: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-50 text-[#0C3B9B] border border-blue-200/60 font-mono">
-              {CURRENCIES[currency]?.symbol || 'Rs.'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-lg">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Online
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border ${isNetworkOnline ? 'text-emerald-700 bg-emerald-50 border-emerald-200/60' : 'text-amber-800 bg-amber-50 border-amber-200'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${isNetworkOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {isNetworkOnline ? 'Online' : 'No internet'}
             </span>
           </div>
         </header>
@@ -315,10 +323,10 @@ export const AppContent: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-[#0C3B9B] border border-blue-200/60 font-mono">
-              {CURRENCIES[currency]?.symbol || 'Rs.'}
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-lg ${isNetworkOnline ? 'text-emerald-700 bg-emerald-50' : 'text-amber-800 bg-amber-50'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${isNetworkOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {isNetworkOnline ? 'Online' : 'Offline'}
             </span>
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" title="Fleet Active" />
           </div>
         </header>
 
@@ -420,7 +428,7 @@ export const AppContent: React.FC = () => {
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
-                <span className="text-[11px] font-semibold mt-0.5 tracking-tight">{item.label}</span>
+                <span className="text-xs font-semibold mt-0.5 tracking-tight">{item.label}</span>
               </button>
             );
           })}

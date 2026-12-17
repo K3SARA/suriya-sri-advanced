@@ -191,7 +191,7 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
 
   // 3. Bill & Lorry Metadata (Left aligned)
   addBytes(COMMANDS.ALIGN_LEFT);
-  const dateStr = new Date(order.createdAt).toLocaleDateString();
+  const dateStr = new Date(order.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   
   addLine(padTwoColumns(`Date: ${dateStr} ${timeStr}`, `Status: ${order.paymentStatus}`));
@@ -312,7 +312,7 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
     if (order.chequeNumber) addLine(padTwoColumns('Cheque Number:', order.chequeNumber));
     if (order.bankName) addLine(padTwoColumns('Bank Name:', order.bankName));
     if (order.chequeDate) {
-      addLine(padTwoColumns('Cheque Date:', new Date(order.chequeDate).toLocaleDateString()));
+      addLine(padTwoColumns('Cheque Date:', new Date(order.chequeDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })));
     }
   }
   const cashRec = order.cashReceived || 0;
@@ -448,7 +448,7 @@ export function build80mmEscPosBillsSummary(
   // 3. Metadata
   addBytes(COMMANDS.ALIGN_LEFT);
   const now = new Date();
-  const dateStr = now.toLocaleDateString();
+  const dateStr = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   addLine(padTwoColumns(`Date: ${dateStr} ${timeStr}`, `Bills: ${data.bills.length}`));
@@ -606,7 +606,7 @@ export function build80mmEscPosPaymentReceipt(
   addLine(dividerLine('='));
 
   addBytes(COMMANDS.ALIGN_LEFT);
-  const dateStr = new Date(payment.createdAt).toLocaleDateString();
+  const dateStr = new Date(payment.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeStr = new Date(payment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   addLine(padTwoColumns(`Date: ${dateStr} ${timeStr}`, `Receipt #: ${payment.receiptNumber}`));
   addLine(dividerLine('-'));
@@ -630,7 +630,7 @@ export function build80mmEscPosPaymentReceipt(
   if (payment.paymentMethod === 'CHEQUE') {
     if (payment.chequeNumber) addLine(padTwoColumns('Cheque Number:', payment.chequeNumber));
     if (payment.bankName) addLine(padTwoColumns('Bank Name:', payment.bankName));
-    if (payment.chequeDate) addLine(padTwoColumns('Cheque Date:', new Date(payment.chequeDate).toLocaleDateString()));
+    if (payment.chequeDate) addLine(padTwoColumns('Cheque Date:', new Date(payment.chequeDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })));
   }
 
   if (payment.notes) {

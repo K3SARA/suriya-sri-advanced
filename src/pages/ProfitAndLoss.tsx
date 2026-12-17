@@ -75,7 +75,7 @@ export const ProfitAndLoss: React.FC = () => {
 
     let csv = 'data:text/csv;charset=utf-8,';
     csv += '=== DISTRIBUTION PROFIT & LOSS STATEMENT ===\n';
-    csv += `Period: ${new Date(report.period.from).toLocaleDateString()} to ${new Date(report.period.to).toLocaleDateString()}\n\n`;
+    csv += `Period: ${new Date(report.period.from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} to ${new Date(report.period.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}\n\n`;
 
     csv += 'FINANCIAL STATEMENT SUMMARY\n';
     csv += `Gross Invoiced Sales,${report.summary.grossRevenue}\n`;
@@ -86,7 +86,7 @@ export const ProfitAndLoss: React.FC = () => {
     csv += `Total Cost of Sales,${report.summary.totalCostOfSales}\n`;
     csv += `Gross Profit,${report.summary.grossProfit}\n`;
     csv += `Gross Profit Margin %,${report.summary.grossProfitMargin.toFixed(2)}%\n`;
-    csv += `Operating Expenditures (OPEX),${report.summary.totalExpenses || 0}\n`;
+    csv += `Expenses,${report.summary.totalExpenses || 0}\n`;
     csv += `  - Fleet Running Costs,${report.summary.fleetExpenses || 0}\n`;
     csv += `  - Warehouse Overhead,${report.summary.overheadExpenses || 0}\n`;
     csv += `Net Operating Profit,${report.summary.netOperatingProfit !== undefined ? report.summary.netOperatingProfit : report.summary.grossProfit}\n`;
@@ -115,7 +115,7 @@ export const ProfitAndLoss: React.FC = () => {
       csv += '\nBILL-WISE NET PROFIT\n';
       csv += 'Invoice #,Paper Bill #,Date,Customer,Channel,Payment,Units,Net Sale,COGS,Net Profit,Margin %\n';
       report.billBreakdown.forEach(b => {
-        csv += `"${b.orderNumber}","${b.paperBillNumber || ''}","${new Date(b.date).toLocaleDateString()}","${b.customerName}","${b.channelName}","${b.paymentMethod}",${b.unitsSold},${b.netRevenue},${b.cogs},${b.netProfit},${b.margin.toFixed(2)}%\n`;
+        csv += `"${b.orderNumber}","${b.paperBillNumber || ''}","${new Date(b.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}","${b.customerName}","${b.channelName}","${b.paymentMethod}",${b.unitsSold},${b.netRevenue},${b.cogs},${b.netProfit},${b.margin.toFixed(2)}%\n`;
       });
     }
 
@@ -142,13 +142,13 @@ export const ProfitAndLoss: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-600 mb-1">
             <TrendingUp className="w-4 h-4" />
-            <span>Financial Performance & Audit</span>
+            <span>Money</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
             Profit & Loss Statement (P&L)
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-            Minimalist full-stack accounting overview: Revenue, COGS, Promotional Schemes, and Net Gross Margins.
+            Sales, costs and profit for the period you pick.
           </p>
         </div>
 
@@ -182,7 +182,7 @@ export const ProfitAndLoss: React.FC = () => {
           </div>
           <div>
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-              Accounting Period
+              Period
             </span>
             <span className="text-sm font-bold text-slate-900">
               Showing {getPresetLabel()} Profit & Loss
@@ -194,9 +194,9 @@ export const ProfitAndLoss: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center text-slate-400 font-medium">
+        <div className="py-20 flex flex-col items-center justify-center text-slate-500 font-medium">
           <RefreshCw className="w-6 h-6 animate-spin text-emerald-600 mb-2" />
-          <span>Calculating Income, COGS & Scheme Profit Margins...</span>
+          <span>Working out the profit...</span>
         </div>
       ) : report ? (
         <div className="space-y-6">
@@ -206,7 +206,7 @@ export const ProfitAndLoss: React.FC = () => {
             <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-2xs space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Net Turnover / Revenue
+                  Total Sales
                 </span>
                 <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                   <DollarSign className="w-4 h-4" />
@@ -215,7 +215,7 @@ export const ProfitAndLoss: React.FC = () => {
               <div className="text-2xl font-black font-mono text-slate-900">
                 {formatMoney(report.summary.netRevenue)}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
+              <div className="text-xs text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
                 <span>Gross: {formatMoney(report.summary.grossRevenue)}</span>
                 <span className="text-rose-500 font-semibold">
                   Disc: -{formatMoney(report.summary.discounts)}
@@ -236,7 +236,7 @@ export const ProfitAndLoss: React.FC = () => {
               <div className="text-2xl font-black font-mono text-slate-900">
                 {formatMoney(report.summary.totalCostOfSales)}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
+              <div className="text-xs text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
                 <span>COGS: {formatMoney(report.summary.cogs)}</span>
                 <span className="text-amber-600 font-semibold">
                   Promos: {formatMoney(report.summary.freeIssueCost)}
@@ -267,7 +267,7 @@ export const ProfitAndLoss: React.FC = () => {
               >
                 {formatMoney(report.summary.grossProfit)}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
+              <div className="text-xs text-slate-500 font-medium flex items-center justify-between pt-1 border-t border-slate-100">
                 <span>Markup: {report.summary.markupPercentage.toFixed(1)}%</span>
                 <span
                   className={`font-semibold ${
@@ -308,21 +308,21 @@ export const ProfitAndLoss: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 uppercase tracking-wider">
-                  Distributor Income Statement
+                  How the Profit Is Worked Out
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Standard GAAP single-tier profit breakdown for wholesale distribution operations.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Sales, minus the cost of the goods, minus expenses.
                 </p>
               </div>
               <span className="text-xs font-mono font-bold bg-slate-100 text-slate-600 px-3 py-1 rounded-xl">
-                {report.summary.totalOrdersCount} Bills Audited
+                {report.summary.totalOrdersCount} Bills
               </span>
             </div>
 
             <div className="divide-y divide-slate-100 font-mono text-sm">
               {/* Revenue Section */}
               <div className="py-2.5 space-y-2">
-                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-400 font-sans">
+                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-500 font-sans">
                   <span>1. Revenue & Invoiced Sales</span>
                 </div>
                 <div className="flex justify-between items-center pl-3 text-slate-700">
@@ -340,7 +340,7 @@ export const ProfitAndLoss: React.FC = () => {
                   </div>
                 )}
                 <div className="flex justify-between items-center pl-3 pt-1 border-t border-slate-100/80 font-bold text-slate-900">
-                  <span className="font-sans text-xs uppercase tracking-wide">Net Sales Revenue (Turnover)</span>
+                  <span className="font-sans text-xs uppercase tracking-wide">Total Sales</span>
                   <span className="text-base text-blue-600">
                     {formatMoney(report.summary.netRevenue)}
                   </span>
@@ -349,12 +349,12 @@ export const ProfitAndLoss: React.FC = () => {
 
               {/* Cost of Sales Section */}
               <div className="py-2.5 space-y-2">
-                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-400 font-sans">
+                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-500 font-sans">
                   <span>2. Cost of Sales & Inventory Expenses</span>
                 </div>
                 <div className="flex justify-between items-center pl-3 text-slate-700">
                   <span>
-                    Cost of Goods Sold (COGS - {report.summary.totalUnitsSold} Paid Units)
+                    Cost of Goods Sold ({report.summary.totalUnitsSold} units)
                   </span>
                   <span className="font-semibold text-slate-900">
                     {formatMoney(report.summary.cogs)}
@@ -379,7 +379,7 @@ export const ProfitAndLoss: React.FC = () => {
 
               {/* Gross Profit Section */}
               <div className="py-2.5 space-y-2 border-b border-slate-100">
-                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-400 font-sans">
+                <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-500 font-sans">
                   <span>3. Gross Operating Margin</span>
                 </div>
                 <div className="flex justify-between items-center text-base sm:text-lg font-bold text-slate-900">
@@ -397,7 +397,7 @@ export const ProfitAndLoss: React.FC = () => {
               {/* Operating Expenses Section */}
               <div className="py-2.5 space-y-2">
                 <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-rose-500 font-sans">
-                  <span>4. Operating Expenditures (OPEX)</span>
+                  <span>4. Expenses</span>
                 </div>
                 <div className="flex justify-between items-center pl-3 text-slate-700">
                   <span className="flex items-center gap-1.5 font-sans text-xs">
@@ -475,7 +475,7 @@ export const ProfitAndLoss: React.FC = () => {
                 <Truck className="w-4 h-4 text-blue-600" />
                 Fleet & Channel Profitability Breakdown
               </h2>
-              <span className="text-xs text-slate-400">3 Lorries + Warehouse Counter</span>
+              <span className="text-xs text-slate-500">3 Lorries + Warehouse Counter</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -529,11 +529,11 @@ export const ProfitAndLoss: React.FC = () => {
 
                       {/* Channel Sub-badges (Route/Bills) */}
                       <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-slate-100/90 text-xs text-slate-500">
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-xs font-bold text-slate-600">
                           {channel.billsCount} {channel.billsCount === 1 ? 'Bill' : 'Bills'}
                         </span>
-                        <span className="text-[11px] text-slate-400">•</span>
-                        <span className="text-[11px] font-medium text-slate-500 truncate">
+                        <span className="text-xs text-slate-500">•</span>
+                        <span className="text-xs font-medium text-slate-500 truncate">
                           {isCounter ? 'Walk-in / Direct' : 'Route Distribution'}
                         </span>
                       </div>
@@ -542,7 +542,7 @@ export const ProfitAndLoss: React.FC = () => {
                     {/* Breakdown Metrics Panel */}
                     <div className="bg-slate-50/80 rounded-2xl p-3.5 border border-slate-100 space-y-2">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500 font-medium">Turnover Revenue</span>
+                        <span className="text-slate-500 font-medium">Sales</span>
                         <span className="font-mono font-bold text-slate-900">
                           {formatMoney(channel.netRevenue)}
                         </span>
@@ -616,7 +616,7 @@ export const ProfitAndLoss: React.FC = () => {
                 </p>
               </div>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchBill}
@@ -641,7 +641,7 @@ export const ProfitAndLoss: React.FC = () => {
 
               if (bills.length === 0) {
                 return (
-                  <div className="py-10 text-center text-xs text-slate-400">
+                  <div className="py-10 text-center text-xs text-slate-500">
                     No sales bills found for the selected timeframe or search.
                   </div>
                 );
@@ -651,13 +651,13 @@ export const ProfitAndLoss: React.FC = () => {
                 <div className="overflow-x-auto border border-slate-100 rounded-2xl">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                      <tr className="bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">
                         <th className="py-3 px-4">Invoice #</th>
                         <th className="py-3 px-4">Customer</th>
                         <th className="py-3 px-4">Channel</th>
                         <th className="py-3 px-4 text-center">Payment</th>
                         <th className="py-3 px-4 text-right">Net Sale</th>
-                        <th className="py-3 px-4 text-right">Cost (COGS)</th>
+                        <th className="py-3 px-4 text-right">Cost</th>
                         <th className="py-3 px-4 text-right">Net Profit</th>
                         <th className="py-3 px-4 text-center">Margin</th>
                       </tr>
@@ -669,15 +669,15 @@ export const ProfitAndLoss: React.FC = () => {
                           <tr key={b.orderId} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-3 px-4">
                               <div className="font-mono font-bold text-slate-900">{b.orderNumber}</div>
-                              <div className="text-[10px] text-slate-400">
-                                {new Date(b.date).toLocaleDateString()}
+                              <div className="text-xs text-slate-500">
+                                {new Date(b.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                                 {b.paperBillNumber ? ` • Slip ${b.paperBillNumber}` : ''}
                               </div>
                             </td>
                             <td className="py-3 px-4 font-semibold text-slate-800">{b.customerName}</td>
                             <td className="py-3 px-4 text-slate-500">{b.channelName}</td>
                             <td className="py-3 px-4 text-center">
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-bold">
                                 {b.paymentMethod}
                               </span>
                             </td>
@@ -692,7 +692,7 @@ export const ProfitAndLoss: React.FC = () => {
                             </td>
                             <td className="py-3 px-4 text-center">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                className={`px-2 py-0.5 rounded-full text-xs font-bold ${
                                   b.margin >= 25
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : b.margin > 0
@@ -720,14 +720,14 @@ export const ProfitAndLoss: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                   Product Profit & Margin Contribution
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Detailed product-by-product revenue, inventory cost, free issue expense, and net margin.
                 </p>
               </div>
 
               {/* Search filter */}
               <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={searchProduct}
@@ -739,7 +739,7 @@ export const ProfitAndLoss: React.FC = () => {
             </div>
 
             {filteredProducts.length === 0 ? (
-              <div className="text-center py-12 text-slate-400 text-xs">
+              <div className="text-center py-12 text-slate-500 text-xs">
                 No product sales found matching the selected timeframe or search criteria.
               </div>
             ) : (
@@ -765,7 +765,7 @@ export const ProfitAndLoss: React.FC = () => {
                         <tr key={p.productId} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-3 font-sans">
                             <span className="font-semibold text-slate-900 block">{p.name}</span>
-                            <span className="text-[10px] text-slate-400 font-mono">
+                            <span className="text-xs text-slate-500 font-mono">
                               {p.sku} • {p.category}
                             </span>
                           </td>
@@ -774,7 +774,7 @@ export const ProfitAndLoss: React.FC = () => {
                           </td>
                           <td className="py-3 px-2 text-center">
                             {p.unitsFree > 0 ? (
-                              <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded text-[11px]">
+                              <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded text-xs">
                                 +{p.unitsFree} Free
                               </span>
                             ) : (
@@ -823,7 +823,7 @@ export const ProfitAndLoss: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="p-8 text-center bg-white rounded-3xl border border-slate-200/80 text-slate-400 text-sm">
+        <div className="p-8 text-center bg-white rounded-3xl border border-slate-200/80 text-slate-500 text-sm">
           No Profit & Loss data available for the selected timeframe.
         </div>
       )}

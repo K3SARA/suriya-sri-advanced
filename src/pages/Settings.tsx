@@ -477,7 +477,7 @@ export const Settings: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-slate-400 font-medium">
+      <div className="flex h-full items-center justify-center text-slate-500 font-medium">
         <RefreshCw className="w-5 h-5 animate-spin mr-2" />
         Loading Settings Console...
       </div>
@@ -490,7 +490,7 @@ export const Settings: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
-            Settings & Fleet Configuration
+            Settings
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-1">
             Update lorry driver details, vehicle plate numbers, routes, company branding, and invoice terms.
@@ -538,7 +538,7 @@ export const Settings: React.FC = () => {
               <Truck className="w-5 h-5 text-blue-600" />
               Distribution Lorries & Drivers
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Configure driver names, vehicle registration plate numbers, phone numbers, and default routes.
             </p>
           </div>
@@ -576,7 +576,7 @@ export const Settings: React.FC = () => {
                       <span className="font-mono text-sm font-bold uppercase tracking-wider text-slate-900 block">
                         {lorry.vehicleNumber}
                       </span>
-                      <span className="text-xs font-semibold text-slate-400">
+                      <span className="text-xs font-semibold text-slate-500">
                         Fleet Vehicle
                       </span>
                     </div>
@@ -595,7 +595,7 @@ export const Settings: React.FC = () => {
 
                 <div className="p-3.5 bg-slate-50/80 rounded-2xl space-y-2 border border-slate-100 text-xs">
                   <div>
-                    <span className="text-slate-400 font-bold uppercase tracking-wider block text-[11px]">
+                    <span className="text-slate-500 font-bold uppercase tracking-wider block text-xs">
                       Assigned Driver
                     </span>
                     <span className="text-sm font-bold text-slate-900 block">
@@ -603,18 +603,18 @@ export const Settings: React.FC = () => {
                     </span>
                     {lorry.driverPhone && (
                       <span className="text-slate-500 font-mono flex items-center gap-1 mt-0.5">
-                        <Phone className="w-3 h-3 text-slate-400" /> {lorry.driverPhone}
+                        <Phone className="w-3 h-3 text-slate-500" /> {lorry.driverPhone}
                       </span>
                     )}
                     {!lorry.hasLoginPin && (
-                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                         No login PIN
                       </span>
                     )}
                   </div>
 
                   <div className="pt-2 border-t border-slate-200/60">
-                    <span className="text-slate-400 font-bold uppercase tracking-wider block text-[11px]">
+                    <span className="text-slate-500 font-bold uppercase tracking-wider block text-xs">
                       Delivery Route
                     </span>
                     <span className="font-semibold text-blue-700 flex items-center gap-1 mt-0.5">
@@ -644,7 +644,7 @@ export const Settings: React.FC = () => {
               <Users className="w-5 h-5 text-indigo-600" />
               Route Sales Representatives & Monthly Targets
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Create and manage mobile route rep logins, assigned distribution lorries, and sales revenue targets.
             </p>
           </div>
@@ -665,7 +665,7 @@ export const Settings: React.FC = () => {
             </div>
             <div>
               <h3 className="font-bold text-slate-800 text-sm">No Sales Reps Registered Yet</h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
                 Add your field sales representatives to generate their mobile billing credentials and assign sales targets.
               </p>
             </div>
@@ -701,14 +701,14 @@ export const Settings: React.FC = () => {
                             <span className="font-bold text-sm text-slate-900 block leading-tight">
                               {rep.fullName}
                             </span>
-                            <span className="text-[11px] font-mono text-slate-400">
+                            <span className="text-xs font-mono text-slate-500">
                               @{rep.username}
                             </span>
                           </div>
                         </div>
 
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                          className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
                             rep.status === 'ACTIVE'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
                               : 'bg-amber-50 text-amber-700 border border-amber-200/60'
@@ -721,7 +721,7 @@ export const Settings: React.FC = () => {
                       {/* Fleet & Phone Info */}
                       <div className="p-3 bg-slate-50/80 rounded-2xl space-y-1.5 border border-slate-100 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">
+                          <span className="text-slate-500 font-bold uppercase tracking-wider text-xs">
                             Assigned Lorry
                           </span>
                           <span className="font-mono font-bold text-slate-800">
@@ -730,8 +730,8 @@ export const Settings: React.FC = () => {
                         </div>
 
                         {rep.lorry?.route && (
-                          <div className="flex items-center justify-between text-slate-600 text-[11px]">
-                            <span className="text-slate-400">Route:</span>
+                          <div className="flex items-center justify-between text-slate-600 text-xs">
+                            <span className="text-slate-500">Route:</span>
                             <span className="font-semibold text-blue-700 truncate max-w-[150px]">
                               {rep.lorry.route.name}
                             </span>
@@ -739,8 +739,8 @@ export const Settings: React.FC = () => {
                         )}
 
                         {rep.phone && (
-                          <div className="flex items-center justify-between text-slate-500 text-[11px] pt-1 border-t border-slate-200/60">
-                            <span className="text-slate-400">Phone:</span>
+                          <div className="flex items-center justify-between text-slate-500 text-xs pt-1 border-t border-slate-200/60">
+                            <span className="text-slate-500">Phone:</span>
                             <span className="font-mono">{rep.phone}</span>
                           </div>
                         )}
@@ -772,7 +772,7 @@ export const Settings: React.FC = () => {
                               style={{ width: `${progressPct}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                             <span>
                               Billed: <strong className="text-slate-800">{currency} {actualSales.toLocaleString()}</strong>
                             </span>
@@ -783,7 +783,7 @@ export const Settings: React.FC = () => {
                         </div>
 
                         {/* Additional Target Metrics */}
-                        <div className="pt-2 border-t border-indigo-100/60 flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                        <div className="pt-2 border-t border-indigo-100/60 flex items-center justify-between text-xs text-slate-500 font-mono">
                           <span>Daily: <strong>{currency} {(rep.dailyTarget || 0).toLocaleString()}</strong></span>
                           <span>New Shops: <strong>{rep.targetNewClients || 0}/mo</strong></span>
                         </div>
@@ -801,7 +801,7 @@ export const Settings: React.FC = () => {
                       <button
                         onClick={() => handleDeleteRep(rep.id, rep.fullName)}
                         title="Delete or deactivate rep"
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                        className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -821,7 +821,7 @@ export const Settings: React.FC = () => {
               <Users className="w-5 h-5 text-teal-600" />
               Office Admin Logins
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Limited office access: Dashboard, Warehouse Stock, Pre-Orders, Clients &amp; Accounts, Cheques, Expenses, and Staff (directory, attendance, advances).
             </p>
           </div>
@@ -834,7 +834,7 @@ export const Settings: React.FC = () => {
         </div>
 
         {users.filter(u => u.role === 'OFFICE').length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-200 rounded-3xl p-6 text-center text-xs text-slate-400">
+          <div className="bg-white border border-dashed border-slate-200 rounded-3xl p-6 text-center text-xs text-slate-500">
             No office admin logins yet.
           </div>
         ) : (
@@ -847,8 +847,8 @@ export const Settings: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <span className="font-bold text-sm text-slate-900 block leading-tight truncate">{office.fullName}</span>
-                    <span className="text-[11px] font-mono text-slate-400">@{office.username}</span>
-                    <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase ${office.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                    <span className="text-xs font-mono text-slate-500">@{office.username}</span>
+                    <span className={`ml-2 px-1.5 py-0.5 rounded-full text-xs font-bold uppercase ${office.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                       {office.status}
                     </span>
                   </div>
@@ -864,7 +864,7 @@ export const Settings: React.FC = () => {
                   <button
                     onClick={() => handleDeleteRep(office.id, office.fullName)}
                     title="Delete or deactivate"
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                    className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -884,7 +884,7 @@ export const Settings: React.FC = () => {
                 <Building2 className="w-5 h-5 text-indigo-600" />
                 Distributor Company & Warehouse Info
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Branding information shown on driver invoices, delivery bills, and system audit reports.
               </p>
             </div>
@@ -978,7 +978,7 @@ export const Settings: React.FC = () => {
               <FileText className="w-5 h-5 text-emerald-600" />
               Bill Policy & System Defaults
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Printed remarks and defaults applied when recording bills and managing warehouse stock.
             </p>
           </div>
@@ -1074,7 +1074,7 @@ export const Settings: React.FC = () => {
                   placeholder="Set a passcode (not 8888)"
                   className="w-full bg-slate-50 border border-rose-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
-                <span className="text-[11px] text-slate-400 mt-1 block">
+                <span className="text-xs text-slate-500 mt-1 block">
                   Authorizes credit invoices for shops with overdue bills &gt; 30 days. Until one is set, only an admin password can authorize.
                 </span>
               </div>
@@ -1091,7 +1091,7 @@ export const Settings: React.FC = () => {
                   onChange={(e) => setSettings({ ...settings, maxCreditDays: parseInt(e.target.value, 10) || 30 })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <span className="text-[11px] text-slate-400 mt-1 block">
+                <span className="text-xs text-slate-500 mt-1 block">
                   Unpaid bills older than this will trigger automatic Hard Credit Stop. Default: 30 days.
                 </span>
               </div>
@@ -1119,11 +1119,11 @@ export const Settings: React.FC = () => {
               <Cloud className="w-5 h-5 text-blue-600" />
               Cloud Backup & Offline Data Migration
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Export live sales and inventory data from Railway PostgreSQL and restore it into your offline desktop software (.exe).
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 self-start sm:self-auto font-mono">
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 self-start sm:self-auto font-mono">
             Zero-Loss Migration Bridge
           </span>
         </div>
@@ -1196,7 +1196,7 @@ export const Settings: React.FC = () => {
         <div className="pt-4 border-t border-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/40 p-4 rounded-2xl border border-rose-200/70">
           <div>
             <span className="text-xs font-bold text-rose-900 block">Reset App &amp; Wipe All Data</span>
-            <span className="text-[11px] text-rose-700/80">
+            <span className="text-xs text-rose-700/80">
               Permanently deletes all customers, products, pre-orders, bills, payments, bank entries, lorries, and expenses to begin completely fresh. Keeps only the Admin login.
             </span>
           </div>
@@ -1247,13 +1247,13 @@ export const Settings: React.FC = () => {
                   <h3 className="font-bold text-slate-900 text-base">
                     {isNewLorry ? 'Add New Lorry' : `Edit Lorry ${editingLorry.vehicleNumber}`}
                   </h3>
-                  <p className="text-xs text-slate-400">Update plate number, driver, and assigned route</p>
+                  <p className="text-xs text-slate-500">Update plate number, driver, and assigned route</p>
                 </div>
               </div>
 
               <button
                 onClick={() => setEditingLorry(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
+                className="p-1.5 text-slate-500 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1321,7 +1321,7 @@ export const Settings: React.FC = () => {
                   onChange={(e) => setLorryForm({ ...lorryForm, loginPin: e.target.value.replace(/\D/g, '') })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-[0.3em] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <span className="text-[11px] text-slate-400 mt-1 block">
+                <span className="text-xs text-slate-500 mt-1 block">
                   {editingLorry?.hasLoginPin
                     ? 'Leave blank to keep the current PIN. Changing it signs the lorry out of its devices.'
                     : 'Required for the driver to log in to the Lorry app.'}
@@ -1414,14 +1414,14 @@ export const Settings: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">Add Delivery Route</h3>
-                  <p className="text-xs text-slate-400">Create a new delivery territory for your fleet</p>
+                  <p className="text-xs text-slate-500">Create a new delivery territory for your fleet</p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowAddRouteModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
+                className="p-1.5 text-slate-500 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1511,7 +1511,7 @@ export const Settings: React.FC = () => {
                       ? (isNewRep ? 'Register New Office Admin' : 'Edit Office Admin')
                       : (isNewRep ? 'Register New Sales Rep' : 'Edit Sales Rep & Targets')}
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     {editingRep.role === 'OFFICE'
                       ? 'Office login with limited access: dashboard, stock, pre-orders, clients, cheques, expenses and staff.'
                       : 'Configure mobile login credentials, route lorry assignment, and sales targets.'}
@@ -1577,7 +1577,7 @@ export const Settings: React.FC = () => {
                     placeholder="e.g. rep1"
                     value={repForm.username}
                     onChange={(e) => setRepForm({ ...repForm, username: e.target.value.toLowerCase().trim() })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -1643,7 +1643,7 @@ export const Settings: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                    <label className="text-xs font-bold text-slate-500 block mb-1">
                       Monthly Target ({currency})
                     </label>
                     <input
@@ -1657,7 +1657,7 @@ export const Settings: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                    <label className="text-xs font-bold text-slate-500 block mb-1">
                       Daily Target ({currency})
                     </label>
                     <input
@@ -1671,7 +1671,7 @@ export const Settings: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                    <label className="text-xs font-bold text-slate-500 block mb-1">
                       New Shops / Mo
                     </label>
                     <input

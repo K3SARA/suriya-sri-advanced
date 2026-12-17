@@ -96,8 +96,8 @@ export const DistributorPerformance: React.FC = () => {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[500px] text-slate-500">
         <RefreshCw className="w-8 h-8 animate-spin text-blue-600 mb-3" />
-        <p className="text-sm font-semibold tracking-wide text-slate-700">Loading Distributor Performance Analytics...</p>
-        <p className="text-xs text-slate-400 mt-1">Calculating sales velocity, targets, and territory metrics</p>
+        <p className="text-sm font-semibold tracking-wide text-slate-700">Loading sales performance...</p>
+        <p className="text-xs text-slate-500 mt-1">Calculating sales velocity, targets, and territory metrics</p>
       </div>
     );
   }
@@ -116,13 +116,10 @@ export const DistributorPerformance: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                Distributor Performance Analytics
-                <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-100 text-blue-800">
-                  Enterprise
-                </span>
+                Sales Performance
               </h1>
               <p className="text-xs md:text-sm text-slate-500 font-medium">
-                Comprehensive operational KPIs, territory velocity, and credit health scorecard
+                Sales, collections and shop credit for the period you pick.
               </p>
             </div>
           </div>
@@ -160,14 +157,14 @@ export const DistributorPerformance: React.FC = () => {
               onChange={(e) => setSelectedRouteId(e.target.value)}
               className="appearance-none bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-2xl px-3.5 py-2 pr-8 hover:border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition shadow-2xs"
             >
-              <option value="ALL">All Routes (National Fleet)</option>
+              <option value="ALL">All Routes</option>
               {data?.routes.map(r => (
                 <option key={r.id} value={r.id}>
                   {r.code} - {r.name}
                 </option>
               ))}
             </select>
-            <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Filter className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
           {/* Refresh Button */}
@@ -196,7 +193,7 @@ export const DistributorPerformance: React.FC = () => {
         {/* Card 1: Total Sales & Target Achievement */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs relative overflow-hidden group hover:shadow-md transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Total Net Revenue</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Net Revenue</span>
             <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
             </div>
@@ -232,7 +229,7 @@ export const DistributorPerformance: React.FC = () => {
         {/* Card 2: Cash vs Credit Collection */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs relative overflow-hidden group hover:shadow-md transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Cash Collection Ratio</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Paid in Cash</span>
             <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CreditCard className="w-4 h-4" />
             </div>
@@ -243,6 +240,9 @@ export const DistributorPerformance: React.FC = () => {
             </div>
             <div className="text-xs text-slate-500 font-medium mt-1">
               Cash: <strong className="text-slate-800">{formatMoney(summary?.cashSales || 0)}</strong>
+              {(summary?.chequeSales || 0) > 0 && (
+                <> • Cheque: <strong className="text-slate-800">{formatMoney(summary?.chequeSales || 0)}</strong></>
+              )}
             </div>
             {/* Segmented bar */}
             <div className="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden flex">
@@ -257,9 +257,9 @@ export const DistributorPerformance: React.FC = () => {
                 title="Credit & Cheque"
               />
             </div>
-            <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-400 font-medium">
+            <div className="flex items-center justify-between mt-1.5 text-xs text-slate-500 font-medium">
               <span>Cash ({summary?.cashCollectionRate || 0}%)</span>
-              <span>Credit ({Math.max(0, 100 - (summary?.cashCollectionRate || 0)).toFixed(0)}%)</span>
+              <span>Cheque &amp; Credit ({Math.max(0, 100 - (summary?.cashCollectionRate || 0)).toFixed(0)}%)</span>
             </div>
           </div>
         </div>
@@ -267,21 +267,21 @@ export const DistributorPerformance: React.FC = () => {
         {/* Card 3: Outlet Reach & Strike Rate */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs relative overflow-hidden group hover:shadow-md transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Market Coverage & Bills</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Shops Billed</span>
             <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
               <Store className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-2.5">
             <div className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">
-              {summary?.activeCustomers || 0} <span className="text-sm font-semibold text-slate-400">/ {summary?.totalCustomers || 0}</span>
+              {summary?.activeCustomers || 0} <span className="text-sm font-semibold text-slate-500">/ {summary?.totalCustomers || 0}</span>
             </div>
             <div className="flex items-center justify-between mt-1 text-xs">
               <span className="text-slate-500 font-medium">{summary?.coverageRate || 0}% Active Outlets</span>
               <span className="font-bold text-purple-700">{summary?.totalOrders || 0} Bills</span>
             </div>
             <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-              <span>Avg Drop Size (AOV):</span>
+              <span>Average Bill:</span>
               <strong className="text-slate-900 font-bold">{formatMoney(summary?.averageOrderValue || 0)}</strong>
             </div>
           </div>
@@ -290,7 +290,7 @@ export const DistributorPerformance: React.FC = () => {
         {/* Card 4: Outstanding Credit & Returns */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs relative overflow-hidden group hover:shadow-md transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Market Credit & Returns</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Credit & Returns</span>
             <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <ShieldAlert className="w-4 h-4" />
             </div>
@@ -300,7 +300,7 @@ export const DistributorPerformance: React.FC = () => {
               {formatMoney(summary?.totalOutstandingCredit || 0)}
             </div>
             <div className="flex items-center justify-between mt-1 text-xs">
-              <span className="text-slate-500 font-medium">Market Credit Owed</span>
+              <span className="text-slate-500 font-medium">Owed by Shops</span>
               <span className={`font-bold px-2 py-0.5 rounded-md ${
                 (summary?.returnRate || 0) <= 2
                   ? 'bg-emerald-50 text-emerald-700'
@@ -321,11 +321,11 @@ export const DistributorPerformance: React.FC = () => {
       <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 print:hidden overflow-x-auto">
         <div className="flex items-center gap-2">
           {[
-            { id: 'OVERVIEW', label: 'Executive Overview', icon: BarChart3 },
+            { id: 'OVERVIEW', label: 'Overview', icon: BarChart3 },
             { id: 'ROUTES', label: 'Territory & Routes', icon: Truck, count: data?.routes.length },
             { id: 'REPS', label: 'Sales Rep Leaderboard', icon: Award, count: data?.reps.length },
             { id: 'CREDIT', label: 'Credit Aging & Debtors', icon: CreditCard },
-            { id: 'PRODUCTS', label: 'Brand & SKU Velocity', icon: PackageCheck, count: data?.products.topProducts.length }
+            { id: 'PRODUCTS', label: 'Top Products', icon: PackageCheck, count: data?.products.topProducts.length }
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -342,7 +342,7 @@ export const DistributorPerformance: React.FC = () => {
                 <Icon className="w-4 h-4 stroke-[2]" />
                 {tab.label}
                 {tab.count !== undefined && (
-                  <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
+                  <span className={`px-2 py-0.2 rounded-full text-xs font-bold ${
                     isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
                   }`}>
                     {tab.count}
@@ -364,7 +364,7 @@ export const DistributorPerformance: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
               <div>
                 <h3 className="text-base font-black text-slate-900 tracking-tight">
-                  Daily Sales Velocity & Pacing
+                  Daily Sales
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
                   Trend of daily distribution revenue across all active lorries and routes
@@ -372,10 +372,13 @@ export const DistributorPerformance: React.FC = () => {
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
                 <span className="flex items-center gap-1.5 text-slate-600">
-                  <span className="w-3 h-3 rounded-md bg-blue-600 inline-block" /> Cash Sales
+                  <span className="w-3 h-3 rounded-md bg-blue-600 inline-block" /> Cash
                 </span>
                 <span className="flex items-center gap-1.5 text-slate-600">
-                  <span className="w-3 h-3 rounded-md bg-amber-400 inline-block" /> Credit Sales
+                  <span className="w-3 h-3 rounded-md bg-violet-500 inline-block" /> Cheque
+                </span>
+                <span className="flex items-center gap-1.5 text-slate-600">
+                  <span className="w-3 h-3 rounded-md bg-amber-400 inline-block" /> Credit
                 </span>
               </div>
             </div>
@@ -386,14 +389,18 @@ export const DistributorPerformance: React.FC = () => {
                 <div className="h-48 flex items-end gap-2 md:gap-4 border-b border-slate-100 pb-2">
                   {data.timeSeries.map((day, idx) => {
                     const heightPercent = maxDaySales > 0 ? (day.sales / maxDaySales) * 100 : 0;
-                    const cashHeight = day.sales > 0 ? (day.cash / day.sales) * 100 : 0;
+                    const pct = (v: number) => (day.sales > 0 ? (Math.max(0, v) / day.sales) * 100 : 0);
+                    const cashHeight = pct(day.cash);
+                    const chequeHeight = pct(day.cheque || 0);
+                    const creditHeight = Math.max(0, 100 - cashHeight - chequeHeight);
                     return (
-                      <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 group relative">
+                      <div key={idx} className="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group relative">
                         {/* Tooltip on hover */}
-                        <div className="opacity-0 group-hover:opacity-100 transition pointer-events-none absolute -top-12 bg-slate-900 text-white text-[11px] font-mono rounded-lg px-2.5 py-1 z-20 whitespace-nowrap shadow-lg">
-                          {day.date}: {formatMoney(day.sales)} ({day.ordersCount} bills)
+                        <div className="opacity-0 group-hover:opacity-100 transition pointer-events-none absolute -top-12 bg-slate-900 text-white text-xs font-mono rounded-lg px-2.5 py-1 z-20 whitespace-nowrap shadow-lg">
+                          {day.label}: {formatMoney(day.sales)} ({day.ordersCount} bills)
                         </div>
                         {/* Stacked bar */}
+                        <div className="w-full flex-1 min-h-0 flex items-end justify-center">
                         <div
                           className="w-full max-w-[36px] bg-slate-100 rounded-t-lg overflow-hidden flex flex-col-reverse transition-all group-hover:brightness-95"
                           style={{ height: `${Math.max(6, heightPercent)}%` }}
@@ -403,11 +410,16 @@ export const DistributorPerformance: React.FC = () => {
                             style={{ height: `${cashHeight}%` }}
                           />
                           <div
+                            className="w-full bg-violet-500 transition-all"
+                            style={{ height: `${chequeHeight}%` }}
+                          />
+                          <div
                             className="w-full bg-amber-400 transition-all"
-                            style={{ height: `${100 - cashHeight}%` }}
+                            style={{ height: `${creditHeight}%` }}
                           />
                         </div>
-                        <span className="text-[10px] md:text-xs font-medium text-slate-400 truncate max-w-[42px]">
+                        </div>
+                        <span className="text-xs md:text-xs font-medium text-slate-500 truncate max-w-[42px]">
                           {day.label}
                         </span>
                       </div>
@@ -416,7 +428,7 @@ export const DistributorPerformance: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="h-36 flex items-center justify-center text-slate-400 text-xs font-medium">
+              <div className="h-36 flex items-center justify-center text-slate-500 text-xs font-medium">
                 No orders recorded for this timeframe.
               </div>
             )}
@@ -449,7 +461,7 @@ export const DistributorPerformance: React.FC = () => {
                         </span>
                         <span className="text-xs md:text-sm font-bold text-slate-900">{r.name}</span>
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-3">
+                      <div className="text-xs text-slate-500 mt-1 flex items-center gap-3">
                         <span>Rep: <strong>{r.repName}</strong></span>
                         <span>•</span>
                         <span>Outlets: <strong>{r.activeOutlets} / {r.totalOutlets}</strong></span>
@@ -519,14 +531,14 @@ export const DistributorPerformance: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider text-[11px]">
+                <tr className="border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-xs">
                   <th className="pb-3 pl-2">Route</th>
                   <th className="pb-3">Rep & Lorry</th>
                   <th className="pb-3 text-right">Target</th>
                   <th className="pb-3 text-right">Actual Sales</th>
                   <th className="pb-3 text-right">Achievement</th>
                   <th className="pb-3 text-center">Outlet Penetration</th>
-                  <th className="pb-3 text-right">Market Credit</th>
+                  <th className="pb-3 text-right">Owed</th>
                   <th className="pb-3 text-right">Return Rate</th>
                   <th className="pb-3 pr-2 text-right">Status</th>
                 </tr>
@@ -536,11 +548,11 @@ export const DistributorPerformance: React.FC = () => {
                   <tr key={r.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3.5 pl-2">
                       <div className="font-bold text-slate-900 text-sm">{r.name}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">{r.code}</div>
+                      <div className="text-xs text-slate-500 font-mono">{r.code}</div>
                     </td>
                     <td className="py-3.5">
                       <div className="font-semibold text-slate-800">{r.repName}</div>
-                      <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <div className="text-xs text-slate-500 flex items-center gap-1">
                         <Truck className="w-3 h-3" /> {r.lorryNumber}
                       </div>
                     </td>
@@ -549,7 +561,7 @@ export const DistributorPerformance: React.FC = () => {
                     </td>
                     <td className="py-3.5 text-right font-bold font-mono text-slate-900">
                       {formatMoney(r.sales)}
-                      <div className="text-[10px] text-slate-400">{r.ordersCount} bills</div>
+                      <div className="text-xs text-slate-500">{r.ordersCount} bills</div>
                     </td>
                     <td className="py-3.5 text-right font-bold">
                       <span className={`px-2 py-0.5 rounded-md ${
@@ -564,7 +576,7 @@ export const DistributorPerformance: React.FC = () => {
                     </td>
                     <td className="py-3.5 text-center">
                       <div className="font-bold text-slate-800">{r.activeOutlets} / {r.totalOutlets}</div>
-                      <div className="text-[10px] text-slate-400">{r.coveragePct}% Covered</div>
+                      <div className="text-xs text-slate-500">{r.coveragePct}% Covered</div>
                     </td>
                     <td className="py-3.5 text-right font-mono text-amber-600 font-semibold">
                       {formatMoney(r.outstandingCredit)}
@@ -629,8 +641,8 @@ export const DistributorPerformance: React.FC = () => {
                       </div>
                       <div>
                         <h4 className="font-bold text-slate-900 text-sm">{rep.fullName}</h4>
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <Truck className="w-3 h-3 text-slate-400" /> {rep.lorryNumber} • {rep.routeName}
+                        <p className="text-xs text-slate-500 flex items-center gap-1">
+                          <Truck className="w-3 h-3 text-slate-500" /> {rep.lorryNumber} • {rep.routeName}
                         </p>
                       </div>
                     </div>
@@ -639,7 +651,7 @@ export const DistributorPerformance: React.FC = () => {
                   {/* Revenue & Target */}
                   <div className="mt-4 pt-3 border-t border-slate-100">
                     <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-slate-400 font-semibold uppercase">Achieved</span>
+                      <span className="text-xs text-slate-500 font-semibold uppercase">Achieved</span>
                       <span className="text-lg font-black text-slate-900 font-mono">
                         {formatMoney(rep.achievedSales)}
                       </span>
@@ -663,19 +675,19 @@ export const DistributorPerformance: React.FC = () => {
                   {/* Stats Grid */}
                   <div className="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-slate-100 text-xs">
                     <div className="p-2.5 rounded-xl bg-slate-50">
-                      <span className="text-[11px] text-slate-400 block font-medium">Bills Cut</span>
+                      <span className="text-xs text-slate-500 block font-medium">Bills Cut</span>
                       <strong className="text-slate-800 font-bold">{rep.ordersCount} Bills</strong>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50">
-                      <span className="text-[11px] text-slate-400 block font-medium">Avg Drop Size</span>
+                      <span className="text-xs text-slate-500 block font-medium">Avg Drop Size</span>
                       <strong className="text-slate-800 font-bold">{formatMoney(rep.averageBillValue)}</strong>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50">
-                      <span className="text-[11px] text-slate-400 block font-medium">Cash Collected</span>
+                      <span className="text-xs text-slate-500 block font-medium">Cash Collected</span>
                       <strong className="text-emerald-700 font-bold font-mono">{formatMoney(rep.cashCollected)}</strong>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50">
-                      <span className="text-[11px] text-slate-400 block font-medium">Credit Issued</span>
+                      <span className="text-xs text-slate-500 block font-medium">Credit Issued</span>
                       <strong className="text-amber-700 font-bold font-mono">{formatMoney(rep.creditIssued)}</strong>
                     </div>
                   </div>
@@ -692,7 +704,7 @@ export const DistributorPerformance: React.FC = () => {
           {/* Aging Buckets Banner */}
           <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs">
             <h3 className="text-base font-black text-slate-900 tracking-tight mb-1">
-              Outstanding Market Credit Aging Breakdown
+              How Long Shops Have Owed
             </h3>
             <p className="text-xs text-slate-500 font-medium mb-5">
               Risk analysis of credit balances distributed across duration windows
@@ -757,7 +769,7 @@ export const DistributorPerformance: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider text-[11px]">
+                  <tr className="border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-xs">
                     <th className="pb-3 pl-2">Customer / Shop</th>
                     <th className="pb-3">Route</th>
                     <th className="pb-3">Phone</th>
@@ -771,7 +783,7 @@ export const DistributorPerformance: React.FC = () => {
                     <tr key={c.id} className="hover:bg-slate-50/80 transition">
                       <td className="py-3.5 pl-2">
                         <div className="font-bold text-slate-900 text-sm">{c.name}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">{c.code}</div>
+                        <div className="text-xs text-slate-500 font-mono">{c.code}</div>
                       </td>
                       <td className="py-3.5 text-slate-600">{c.routeName}</td>
                       <td className="py-3.5 text-slate-600 font-mono">{c.phone}</td>
@@ -812,7 +824,7 @@ export const DistributorPerformance: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider text-[11px]">
+                <tr className="border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-xs">
                   <th className="pb-3 pl-2">SKU & Item Name</th>
                   <th className="pb-3">Category</th>
                   <th className="pb-3 text-right">Units Sold</th>
@@ -825,12 +837,12 @@ export const DistributorPerformance: React.FC = () => {
                   <tr key={p.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3.5 pl-2">
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-bold">
+                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold">
                           {idx + 1}
                         </span>
                         <div>
                           <div className="font-bold text-slate-900 text-sm">{p.name}</div>
-                          <div className="text-[11px] text-slate-400 font-mono">{p.sku}</div>
+                          <div className="text-xs text-slate-500 font-mono">{p.sku}</div>
                         </div>
                       </div>
                     </td>

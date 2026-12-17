@@ -113,7 +113,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   return (
     <div className={`flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-full ${className}`}>
       {/* Preset Pill Buttons */}
-      <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto max-w-full">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200/80 shadow-2xs sm:overflow-x-auto max-w-full">
         {presets.map((p) => {
           const isActive = preset === p.id;
           return (
@@ -143,7 +143,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             onChange={(e) => setCustomStart(e.target.value)}
             className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
-          <span className="text-slate-400 font-medium">to</span>
+          <span className="text-slate-500 font-medium">to</span>
           <input
             type="date"
             value={customEnd}

@@ -338,7 +338,7 @@ export const PreOrders: React.FC = () => {
           <div class="title">Morning Lorry Load — Item-Wise Summary</div>
           <div class="meta">
             <div><strong>Lorry:</strong> ${lorry?.vehicleNumber || 'N/A'} (${lorry?.driverName || 'Driver'})</div>
-            <div><strong>Date &amp; Time:</strong> ${new Date().toLocaleString('en-GB')}</div>
+            <div><strong>Date &amp; Time:</strong> ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</div>
             <div><strong>Route:</strong> ${lorry?.route?.name || 'All Routes'}</div>
             <div><strong>Selected Pre-Orders:</strong> ${selectedPreOrderIds.length} Orders</div>
             ${loadNotes ? `<div style="grid-column: span 2;"><strong>Dispatch Note:</strong> ${loadNotes}</div>` : ''}
@@ -440,10 +440,10 @@ export const PreOrders: React.FC = () => {
             <div class="meta">
               <div><strong>Route:</strong> ${selectedRouteName}</div>
               ${dateTimeFrom || dateTimeTo
-                ? `<div><strong>Period:</strong> ${dateTimeFrom ? new Date(dateTimeFrom).toLocaleString() : 'Start'} – ${dateTimeTo ? new Date(dateTimeTo).toLocaleString() : 'Now'}</div>`
+                ? `<div><strong>Period:</strong> ${dateTimeFrom ? new Date(dateTimeFrom).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : 'Start'} – ${dateTimeTo ? new Date(dateTimeTo).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : 'Now'}</div>`
                 : ''}
               ${searchQuery.trim() ? `<div><strong>Search:</strong> ${searchQuery.trim().replace(/</g, '&lt;')}</div>` : ''}
-              <div><strong>Printed:</strong> ${new Date().toLocaleString()}</div>
+              <div><strong>Printed:</strong> ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</div>
             </div>
           </div>
           <table>
@@ -796,7 +796,7 @@ export const PreOrders: React.FC = () => {
             </span>
             <div>
               <div className="text-xs font-bold tracking-tight">Pre-Order</div>
-              <div className={`text-[11px] ${activeStep === 'PRE_ORDER' ? 'text-slate-300' : 'text-slate-400'}`}>
+              <div className={`text-xs ${activeStep === 'PRE_ORDER' ? 'text-slate-300' : 'text-slate-500'}`}>
                 Book from in-stock items
               </div>
             </div>
@@ -825,7 +825,7 @@ export const PreOrders: React.FC = () => {
             </span>
             <div>
               <div className="text-xs font-bold tracking-tight">Deliver (Morning Load)</div>
-              <div className={`text-[11px] ${activeStep === 'DELIVER' ? 'text-slate-300' : 'text-slate-400'}`}>
+              <div className={`text-xs ${activeStep === 'DELIVER' ? 'text-slate-300' : 'text-slate-500'}`}>
                 Load lorry &amp; dispatch
               </div>
             </div>
@@ -854,7 +854,7 @@ export const PreOrders: React.FC = () => {
             </span>
             <div>
               <div className="text-xs font-bold tracking-tight">Confirm (Evening Check)</div>
-              <div className={`text-[11px] ${activeStep === 'CONFIRM' ? 'text-slate-300' : 'text-slate-400'}`}>
+              <div className={`text-xs ${activeStep === 'CONFIRM' ? 'text-slate-300' : 'text-slate-500'}`}>
                 Verify bills &amp; return rejects
               </div>
             </div>
@@ -909,13 +909,13 @@ export const PreOrders: React.FC = () => {
 
               {/* Date & Time Range Filter */}
               <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                 <input
                   type="datetime-local"
                   value={dateTimeFrom}
                   onChange={e => setDateTimeFrom(e.target.value)}
                   title="From Date & Time"
-                  className="bg-transparent text-[11px] font-medium text-slate-700 focus:outline-none"
+                  className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
                 />
                 <span className="text-slate-300 text-xs">–</span>
                 <input
@@ -923,7 +923,7 @@ export const PreOrders: React.FC = () => {
                   value={dateTimeTo}
                   onChange={e => setDateTimeTo(e.target.value)}
                   title="To Date & Time"
-                  className="bg-transparent text-[11px] font-medium text-slate-700 focus:outline-none"
+                  className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
                 />
                 {(dateTimeFrom || dateTimeTo) && (
                   <button
@@ -932,7 +932,7 @@ export const PreOrders: React.FC = () => {
                       setDateTimeFrom('');
                       setDateTimeTo('');
                     }}
-                    className="ml-1 text-[10px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                    className="ml-1 text-xs font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
                     title="Clear date & time filter"
                   >
                     ✕
@@ -943,7 +943,7 @@ export const PreOrders: React.FC = () => {
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <div className="relative flex-1 sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -979,15 +979,15 @@ export const PreOrders: React.FC = () => {
           {/* Step 1 Table */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             {loading ? (
-              <div className="p-12 text-center text-xs text-slate-400">Loading pre-orders...</div>
+              <div className="p-12 text-center text-xs text-slate-500">Loading pre-orders...</div>
             ) : viewMode === 'ITEMS' ? (
               itemWiseSummary.length === 0 ? (
-                <div className="p-12 text-center text-xs text-slate-400">No pending pre-ordered items.</div>
+                <div className="p-12 text-center text-xs text-slate-500">No pending pre-ordered items.</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         <th className="py-3 px-4">Product</th>
                         <th className="py-3 px-4 text-center">Orders</th>
                         <th className="py-3 px-4 text-center">Pre-Ordered Qty</th>
@@ -1000,7 +1000,7 @@ export const PreOrders: React.FC = () => {
                         <tr key={row.productId} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4">
                             <div className="font-semibold text-slate-900">{row.name}</div>
-                            <div className="text-[11px] font-mono text-slate-400">{row.sku}</div>
+                            <div className="text-xs font-mono text-slate-500">{row.sku}</div>
                           </td>
                           <td className="py-3 px-4 text-center font-mono text-slate-600">{row.orderCount}</td>
                           <td className="py-3 px-4 text-center">
@@ -1024,13 +1024,13 @@ export const PreOrders: React.FC = () => {
               <div className="p-12 text-center space-y-2">
                 <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
                 <p className="text-sm font-semibold text-slate-700">No pending pre-orders</p>
-                <p className="text-xs text-slate-400">Click "New Pre-Order" to book in-stock items for tomorrow&apos;s delivery.</p>
+                <p className="text-xs text-slate-500">Click "New Pre-Order" to book in-stock items for tomorrow&apos;s delivery.</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-slate-100 bg-slate-50/60 text-xs font-semibold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">Pre-Order #</th>
                       <th className="py-3 px-4">Customer</th>
                       <th className="py-3 px-4">Taken By</th>
@@ -1045,16 +1045,16 @@ export const PreOrders: React.FC = () => {
                       <tr key={po.id} className="hover:bg-slate-50/70">
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
                           {po.preOrderNumber}
-                          <div className="text-[10px] font-sans font-normal text-slate-400 mt-0.5">
-                            {new Date(po.createdAt).toLocaleDateString()}
+                          <div className="text-xs font-sans font-normal text-slate-500 mt-0.5">
+                            {new Date(po.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                            <User className="w-3.5 h-3.5 text-slate-400" />
+                            <User className="w-3.5 h-3.5 text-slate-500" />
                             <span>{po.customer?.name}</span>
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-xs text-slate-500">
                             {po.customer?.route?.name || po.customer?.city || 'General'}
                           </div>
                         </td>
@@ -1062,7 +1062,7 @@ export const PreOrders: React.FC = () => {
                           <div className="font-semibold text-slate-800">
                             {po.takenByName || (po.source === 'OFFICE' ? 'Office' : 'Rep')}
                           </div>
-                          <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide ${
+                          <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide ${
                             po.source === 'OFFICE'
                               ? 'bg-slate-100 text-slate-600'
                               : 'bg-indigo-50 text-indigo-700'
@@ -1079,7 +1079,7 @@ export const PreOrders: React.FC = () => {
                             <span className="font-semibold text-slate-800">
                               {po.items.length} {po.items.length === 1 ? 'item' : 'items'}
                             </span>
-                            <span className="text-slate-400 ml-1.5 font-mono">
+                            <span className="text-slate-500 ml-1.5 font-mono">
                               ({po.totalItemsCount} units)
                             </span>
                           </button>
@@ -1087,15 +1087,15 @@ export const PreOrders: React.FC = () => {
                         <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900">
                           {formatMoney(po.totalEstimatedValue || 0)}
                         </td>
-                        <td className="py-3.5 px-4 text-center text-slate-600 font-mono text-[11px]">
-                          {po.deliveryDate ? new Date(po.deliveryDate).toLocaleDateString() : 'Tomorrow'}
+                        <td className="py-3.5 px-4 text-center text-slate-600 font-mono text-xs">
+                          {po.deliveryDate ? new Date(po.deliveryDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Tomorrow'}
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => handlePrintPreOrderA4(po)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                               title="Print A4 Pre-Order Bill"
                             >
                               <Printer className="w-3 h-3" />
@@ -1104,7 +1104,7 @@ export const PreOrders: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleCancelPreOrder(po.id)}
-                              className="px-2.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                              className="px-2.5 py-1 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer"
                               title="Cancel pre-order"
                             >
                               Cancel
@@ -1134,7 +1134,7 @@ export const PreOrders: React.FC = () => {
                   <Truck className="w-4 h-4 text-blue-600" />
                   <span>1. Select Lorry &amp; Pre-Orders</span>
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Choose the morning lorry and tick the pre-orders to load.
                 </p>
               </div>
@@ -1152,7 +1152,7 @@ export const PreOrders: React.FC = () => {
             </div>
 
             {pendingOrders.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
+              <div className="py-10 text-center text-xs text-slate-500">
                 No pending pre-orders waiting to be loaded.
               </div>
             ) : (
@@ -1178,11 +1178,11 @@ export const PreOrders: React.FC = () => {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-bold text-xs text-slate-900">{po.preOrderNumber}</span>
-                            <span className="text-[11px] font-semibold text-slate-600 truncate">
+                            <span className="text-xs font-semibold text-slate-600 truncate">
                               {po.customer?.name}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-xs text-slate-500">
                             {po.customer?.route?.name || 'General'} &bull; {po.items.length} items ({po.totalItemsCount} units)
                           </div>
                         </div>
@@ -1206,7 +1206,7 @@ export const PreOrders: React.FC = () => {
                     <Boxes className="w-4 h-4 text-slate-700" />
                     <span>2. Morning Picking List</span>
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     Exact quantities to load from warehouse into the lorry.
                   </p>
                 </div>
@@ -1224,13 +1224,13 @@ export const PreOrders: React.FC = () => {
               </div>
 
               {morningPickingList.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-400">
+                <div className="py-10 text-center text-xs text-slate-500">
                   Tick pre-orders on the left to build the morning picking list.
                 </div>
               ) : (
                 <div className="border border-slate-200/80 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                    <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">
                       <tr>
                         <th className="py-2.5 px-3">Product</th>
                         <th className="py-2.5 px-3 text-center">Load Qty</th>
@@ -1258,7 +1258,7 @@ export const PreOrders: React.FC = () => {
               )}
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                <label className="text-xs font-semibold text-slate-600 block mb-1">
                   Dispatch Note (Optional)
                 </label>
                 <input
@@ -1272,7 +1272,7 @@ export const PreOrders: React.FC = () => {
             </div>
 
             {hasShortageInLoad && (
-              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200/80 text-[11px] font-semibold text-rose-800 flex items-center gap-2">
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200/80 text-xs font-semibold text-rose-800 flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
                   Insufficient warehouse stock for:{' '}
@@ -1336,7 +1336,7 @@ export const PreOrders: React.FC = () => {
                 Confirmed History ({fulfilledOrders.length})
               </button>
             </div>
-            <p className="text-xs text-slate-400 hidden sm:block">
+            <p className="text-xs text-slate-500 hidden sm:block">
               Any rejected items marked here are automatically returned to warehouse stock.
             </p>
           </div>
@@ -1347,13 +1347,13 @@ export const PreOrders: React.FC = () => {
                 <div className="p-12 text-center space-y-2">
                   <ClipboardCheck className="w-8 h-8 text-slate-300 mx-auto" />
                   <p className="text-sm font-semibold text-slate-700">No deliveries awaiting evening confirmation</p>
-                  <p className="text-xs text-slate-400">Load pre-orders in Step 2 first; they will appear here for evening verification.</p>
+                  <p className="text-xs text-slate-500">Load pre-orders in Step 2 first; they will appear here for evening verification.</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         <th className="py-3 px-4">Pre-Order #</th>
                         <th className="py-3 px-4">Customer</th>
                         <th className="py-3 px-4">Lorry</th>
@@ -1368,7 +1368,7 @@ export const PreOrders: React.FC = () => {
                           <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{po.preOrderNumber}</td>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-slate-900">{po.customer?.name}</div>
-                            <div className="text-[11px] text-slate-400">{po.customer?.route?.name || 'General'}</div>
+                            <div className="text-xs text-slate-500">{po.customer?.route?.name || 'General'}</div>
                           </td>
                           <td className="py-3.5 px-4 font-mono text-slate-700">
                             {po.lorry?.vehicleNumber || 'Assigned Lorry'}
@@ -1407,12 +1407,12 @@ export const PreOrders: React.FC = () => {
                 </div>
               )
             ) : fulfilledOrders.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-400">No confirmed pre-orders yet.</div>
+              <div className="p-12 text-center text-xs text-slate-500">No confirmed pre-orders yet.</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-slate-100 bg-slate-50/60 text-xs font-semibold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">Pre-Order #</th>
                       <th className="py-3 px-4">Customer</th>
                       <th className="py-3 px-4 text-center">Ordered</th>
@@ -1431,8 +1431,8 @@ export const PreOrders: React.FC = () => {
                         <tr key={po.id} className="hover:bg-slate-50/70">
                           <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
                             {po.preOrderNumber}
-                            <div className="text-[10px] font-sans font-normal text-slate-400">
-                              {po.confirmedAt ? new Date(po.confirmedAt).toLocaleString() : new Date(po.updatedAt).toLocaleDateString()}
+                            <div className="text-xs font-sans font-normal text-slate-500">
+                              {po.confirmedAt ? new Date(po.confirmedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : new Date(po.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                             </div>
                           </td>
                           <td className="py-3.5 px-4 font-semibold text-slate-800">{po.customer?.name}</td>
@@ -1444,7 +1444,7 @@ export const PreOrders: React.FC = () => {
                                 +{rejected} returned
                               </span>
                             ) : (
-                              <span className="text-slate-400">0</span>
+                              <span className="text-slate-500">0</span>
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
@@ -1454,7 +1454,7 @@ export const PreOrders: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handlePrintPreOrderA4(po)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                               title="Print A4 Bill"
                             >
                               <Printer className="w-3 h-3" />
@@ -1484,14 +1484,14 @@ export const PreOrders: React.FC = () => {
                   <Clock className="w-4 h-4 text-slate-800" />
                   <span>New Pre-Order (In-Stock Only)</span>
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Only products with available warehouse stock can be booked.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-xl cursor-pointer"
+                className="text-slate-500 hover:text-slate-600 p-1 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1524,7 +1524,7 @@ export const PreOrders: React.FC = () => {
                       Delivery Date
                     </label>
                     <div className="relative">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Calendar className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="date"
                         value={formDeliveryDate}
@@ -1547,7 +1547,7 @@ export const PreOrders: React.FC = () => {
 
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={formProductSearch}
@@ -1559,7 +1559,7 @@ export const PreOrders: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setFormProductSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 text-xs font-bold cursor-pointer"
                       >
                         ✕
                       </button>
@@ -1596,7 +1596,7 @@ export const PreOrders: React.FC = () => {
 
                   if (list.length === 0) {
                     return (
-                      <div className="py-10 text-center text-xs text-slate-400">
+                      <div className="py-10 text-center text-xs text-slate-500">
                         {formSelectedOnly ? 'No items picked yet.' : 'No matching in-stock products found.'}
                       </div>
                     );
@@ -1617,7 +1617,7 @@ export const PreOrders: React.FC = () => {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold text-xs text-slate-900 truncate">{p.name}</div>
-                          <div className="text-[10px] font-mono text-slate-500">
+                          <div className="text-xs font-mono text-slate-500">
                             {p.sku} &bull; <span className="text-emerald-700 font-semibold">Avail: {av} {p.unit}</span>
                           </div>
                         </div>
@@ -1729,14 +1729,14 @@ export const PreOrders: React.FC = () => {
                   <ClipboardCheck className="w-4 h-4 text-emerald-600" />
                   <span>Evening Delivery Check &bull; {confirmTarget.preOrderNumber}</span>
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   {confirmTarget.customer?.name} &bull; Adjust accepted qty if customer rejected any items.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setConfirmTarget(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-xl cursor-pointer"
+                className="text-slate-500 hover:text-slate-700 p-1 rounded-xl cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1745,7 +1745,7 @@ export const PreOrders: React.FC = () => {
             <form onSubmit={handleConfirmSubmit} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                  <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">
                     <tr>
                       <th className="py-2.5 px-3">Product</th>
                       <th className="py-2.5 px-3 text-center">Ordered</th>
@@ -1849,7 +1849,7 @@ export const PreOrders: React.FC = () => {
                     <strong className="font-mono">
                       {formatMoney(Math.max(0, confirmBillTotal - (parseFloat(confirmCashAmount) || 0)))}
                     </strong>
-                    <span className="block text-[11px] text-blue-700/80">Added to the shop's outstanding balance.</span>
+                    <span className="block text-xs text-blue-700/80">Added to the shop's outstanding balance.</span>
                   </div>
                 </div>
               )}
@@ -1887,7 +1887,7 @@ export const PreOrders: React.FC = () => {
                       />
                     </div>
                   </div>
-                  <p className="text-[11px] text-violet-800">
+                  <p className="text-xs text-violet-800">
                     Cheque for {formatMoney(confirmBillTotal)}. It appears in Cheque Management as pending; if it bounces, the bill becomes unpaid again.
                   </p>
                 </div>
@@ -1923,12 +1923,12 @@ export const PreOrders: React.FC = () => {
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 font-mono">{selectedPreOrder.preOrderNumber}</h3>
-                <p className="text-[11px] text-slate-500">{selectedPreOrder.customer?.name}</p>
+                <p className="text-xs text-slate-500">{selectedPreOrder.customer?.name}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPreOrder(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-xl text-slate-500 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1936,7 +1936,7 @@ export const PreOrders: React.FC = () => {
             <div className="p-5 space-y-3">
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
+                  <thead className="bg-slate-50 text-xs font-bold text-slate-500 uppercase border-b border-slate-100">
                     <tr>
                       <th className="py-2 px-3">Product</th>
                       <th className="py-2 px-3 text-center">Qty</th>

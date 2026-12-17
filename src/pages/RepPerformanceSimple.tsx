@@ -139,11 +139,11 @@ export const RepPerformanceSimple: React.FC = () => {
           return (
             <div key={card.label} className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{card.label}</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{card.label}</span>
                 <Icon className={`w-4 h-4 ${card.tone}`} />
               </div>
               <div className={`text-base sm:text-lg font-extrabold font-mono mt-1 ${card.tone}`}>{card.value}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{card.sub}</div>
+              <div className="text-xs text-slate-500 mt-0.5">{card.sub}</div>
             </div>
           );
         })}
@@ -153,11 +153,11 @@ export const RepPerformanceSimple: React.FC = () => {
       <div className="bg-white border border-slate-200/80 rounded-3xl shadow-2xs overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100">
           <h2 className="text-sm font-bold text-slate-900">By rep</h2>
-          <p className="text-[11px] text-slate-400">Tap a rep to see only their bills below.</p>
+          <p className="text-xs text-slate-500">Tap a rep to see only their bills below.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="py-2.5 px-4">Rep</th>
                 <th className="py-2.5 px-3 text-center">Bills</th>
@@ -172,7 +172,7 @@ export const RepPerformanceSimple: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {reps.length === 0 && (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-400">{loading ? 'Loading...' : 'No sales reps registered.'}</td></tr>
+                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? 'Loading...' : 'No sales reps registered.'}</td></tr>
               )}
               {reps.map(r => {
                 const sales = r.periodSales || 0;
@@ -185,13 +185,13 @@ export const RepPerformanceSimple: React.FC = () => {
                   >
                     <td className="py-2.5 px-4">
                       <div className="font-bold text-slate-900">{r.fullName}</div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-xs text-slate-500">
                         {r.vehicleNumber || 'No lorry'}{r.routeName ? ` · ${r.routeName}` : ''}
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono">
                       <div className="font-bold text-slate-900">{r.ordersCount}</div>
-                      <div className="text-[10px] text-slate-400">{r.cashBills || 0}/{r.chequeBills || 0}/{r.creditBills || 0}</div>
+                      <div className="text-xs text-slate-500">{r.cashBills || 0}/{r.chequeBills || 0}/{r.creditBills || 0}</div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">{formatMoney(sales)}</td>
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-700">{formatMoney(r.periodCash)}</td>
@@ -207,7 +207,7 @@ export const RepPerformanceSimple: React.FC = () => {
                           <div className="bg-amber-400" style={{ width: `${pct(r.periodCredit, sales)}%` }} />
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-300">No bills</span>
+                        <span className="text-xs text-slate-300">No bills</span>
                       )}
                     </td>
                   </tr>
@@ -224,7 +224,7 @@ export const RepPerformanceSimple: React.FC = () => {
           <h2 className="text-sm font-bold text-slate-900">
             Bills{repFilter !== 'ALL' ? ` · ${reps.find(r => r.repId === repFilter)?.fullName || ''}` : ''} ({visibleBills.length})
           </h2>
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold w-fit">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold w-fit">
             {(['ALL', 'CASH', 'CHEQUE', 'CREDIT'] as BillFilter[]).map(f => (
               <button
                 key={f}
@@ -238,7 +238,7 @@ export const RepPerformanceSimple: React.FC = () => {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="py-2.5 px-4">Date</th>
                 <th className="py-2.5 px-3">Bill</th>
@@ -253,22 +253,22 @@ export const RepPerformanceSimple: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleBills.length === 0 && (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-400">{loading ? 'Loading...' : 'No bills for this selection.'}</td></tr>
+                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? 'Loading...' : 'No bills for this selection.'}</td></tr>
               )}
               {visibleBills.map(o => (
                 <tr key={o.orderId} className="hover:bg-slate-50/70">
                   <td className="py-2 px-4 text-slate-500 whitespace-nowrap">
-                    {new Date(o.createdAt).toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    {new Date(o.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })}
                   </td>
                   <td className="py-2 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">{o.orderNumber}</td>
                   <td className="py-2 px-3 text-slate-800">{o.customerName}</td>
                   <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{o.repName}</td>
                   <td className="py-2 px-3">
-                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${TYPE_STYLE[o.billType || 'CREDIT']}`}>
+                    <span className={`px-2 py-0.5 rounded-full border text-xs font-bold ${TYPE_STYLE[o.billType || 'CREDIT']}`}>
                       {o.billType || '-'}
                     </span>
                     {o.billType === 'CHEQUE' && o.chequeNumber && (
-                      <span className="block text-[10px] text-slate-400 mt-0.5 font-mono">#{o.chequeNumber}{o.bankName ? ` · ${o.bankName}` : ''}</span>
+                      <span className="block text-xs text-slate-500 mt-0.5 font-mono">#{o.chequeNumber}{o.bankName ? ` · ${o.bankName}` : ''}</span>
                     )}
                   </td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">{formatMoney(o.netTotal)}</td>

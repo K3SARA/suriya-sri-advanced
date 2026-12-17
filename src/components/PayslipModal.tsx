@@ -87,7 +87,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
 
             <button
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 rounded-xl transition"
+              className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-200/50 rounded-xl transition"
             >
               <X className="w-5 h-5" />
             </button>
@@ -98,16 +98,16 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
         <div className="overflow-y-auto flex-1 p-6 print:p-4 print:overflow-visible bg-white">
           {format === '80mm' ? (
             /* 80MM THERMAL SLIP VIEW */
-            <div className="max-w-[320px] mx-auto font-mono text-[11px] leading-relaxed text-slate-800 border border-dashed border-slate-300 p-4 rounded-xl print:border-none print:p-0">
+            <div className="max-w-[320px] mx-auto font-mono text-xs leading-relaxed text-slate-800 border border-dashed border-slate-300 p-4 rounded-xl print:border-none print:p-0">
               <div className="text-center pb-3 border-b border-dashed border-slate-300">
                 <h3 className="font-bold text-sm tracking-tight text-slate-900">
                   {settings?.companyName || 'SURIYA SRI HOLDINGS'}
                 </h3>
-                <p className="text-[10px] text-slate-500">{settings?.phone}</p>
-                <div className="my-1.5 font-bold uppercase tracking-wider text-[11px]">
+                <p className="text-xs text-slate-500">{settings?.phone}</p>
+                <div className="my-1.5 font-bold uppercase tracking-wider text-xs">
                   PAYSLIP - {monthLabel}
                 </div>
-                <p className="text-[10px] text-slate-400">{payroll.payslipNumber}</p>
+                <p className="text-xs text-slate-500">{payroll.payslipNumber}</p>
               </div>
 
               <div className="py-2.5 border-b border-dashed border-slate-300 space-y-1">
@@ -133,7 +133,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
 
               {/* Earnings */}
               <div className="py-2.5 border-b border-dashed border-slate-300 space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Earnings</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Earnings</div>
                 <div className="flex justify-between">
                   <span>Basic Salary</span>
                   <span>{formatMoney(payroll.basicSalary)}</span>
@@ -170,7 +170,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
 
               {/* Deductions */}
               <div className="py-2.5 border-b border-dashed border-slate-300 space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Deductions</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Deductions</div>
                 {payroll.advancesDeducted > 0 && (
                   <div className="flex justify-between text-rose-600">
                     <span>Salary Advances</span>
@@ -207,7 +207,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                   <span>NET PAYABLE:</span>
                   <span className="text-blue-600 text-base">{formatMoney(payroll.netPayable)}</span>
                 </div>
-                <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+                <div className="flex justify-between text-xs text-slate-500 mt-1">
                   <span>Status: {payroll.paymentStatus}</span>
                   <span>Via: {payroll.paymentMethod}</span>
                 </div>
@@ -215,7 +215,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
 
               {/* Statutory Footnote */}
               {(payroll.employerEpf > 0 || payroll.employerEtf > 0) && (
-                <div className="py-2 text-[9.5px] text-slate-500 space-y-0.5 border-b border-dashed border-slate-200">
+                <div className="py-2 text-xs text-slate-500 space-y-0.5 border-b border-dashed border-slate-200">
                   <div className="flex justify-between">
                     <span>Employer EPF (12%):</span>
                     <span>{formatMoney(payroll.employerEpf)}</span>
@@ -227,7 +227,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                 </div>
               )}
 
-              <div className="pt-6 pb-2 text-center text-[10px] text-slate-400">
+              <div className="pt-6 pb-2 text-center text-xs text-slate-500">
                 <p>Signature: ______________________</p>
                 <p className="mt-2">Thank you for your dedicated service!</p>
               </div>
@@ -256,49 +256,49 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
               {/* Staff & Employment Details */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100 text-xs">
                 <div>
-                  <span className="text-slate-400 block font-medium">Employee Name</span>
+                  <span className="text-slate-500 block font-medium">Employee Name</span>
                   <span className="font-bold text-slate-900 text-sm">{payroll.employee?.fullName}</span>
                   {payroll.employee?.callingName && (
-                    <span className="text-slate-500 text-[11px] block">({payroll.employee.callingName})</span>
+                    <span className="text-slate-500 text-xs block">({payroll.employee.callingName})</span>
                   )}
                 </div>
                 <div>
-                  <span className="text-slate-400 block font-medium">Employee No & Post</span>
+                  <span className="text-slate-500 block font-medium">Employee No & Post</span>
                   <span className="font-semibold text-slate-800">
                     {payroll.employee?.employeeNumber} &bull; {payroll.employee?.designation}
                   </span>
-                  <span className="text-slate-500 text-[11px] block">{payroll.employee?.department}</span>
+                  <span className="text-slate-500 text-xs block">{payroll.employee?.department}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block font-medium">EPF / NIC</span>
+                  <span className="text-slate-500 block font-medium">EPF / NIC</span>
                   <span className="font-semibold text-slate-800">
                     EPF: {payroll.employee?.epfNumber || 'N/A'}
                   </span>
-                  <span className="text-slate-500 text-[11px] block">NIC: {payroll.employee?.nicNumber || 'N/A'}</span>
+                  <span className="text-slate-500 text-xs block">NIC: {payroll.employee?.nicNumber || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block font-medium">Attendance & Leave</span>
+                  <span className="text-slate-500 block font-medium">Attendance & Leave</span>
                   <span className="font-semibold text-slate-800">
                     {payroll.workedDays} Days Worked &bull; {payroll.otHours} OT Hrs
                   </span>
-                  <span className="text-slate-500 text-[11px] block">
+                  <span className="text-slate-500 text-xs block">
                     {payroll.absentDays} Absent &bull; {payroll.leaveDays} Leaves
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block font-medium">Bank Account</span>
+                  <span className="text-slate-500 block font-medium">Bank Account</span>
                   <span className="font-semibold text-slate-800">
                     {payroll.employee?.bankName || 'Direct Cash'}
                   </span>
-                  <span className="text-slate-500 text-[11px] block">
+                  <span className="text-slate-500 text-xs block">
                     {payroll.employee?.accountNumber || ''}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block font-medium">Status</span>
+                  <span className="text-slate-500 block font-medium">Status</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                      className={`px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider ${
                         payroll.paymentStatus === 'PAID'
                           ? 'bg-emerald-100 text-emerald-800'
                           : payroll.paymentStatus === 'APPROVED'
@@ -308,7 +308,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                     >
                       {payroll.paymentStatus}
                     </span>
-                    <span className="text-slate-500 text-[11px]">({payroll.paymentMethod})</span>
+                    <span className="text-slate-500 text-xs">({payroll.paymentMethod})</span>
                   </div>
                 </div>
               </div>
@@ -320,7 +320,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                       <span className="font-bold text-xs uppercase tracking-wider text-slate-500">Earnings</span>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">Amount</span>
+                      <span className="text-xs font-bold text-slate-500 uppercase">Amount</span>
                     </div>
                     <div className="flex justify-between text-xs">
                       <span className="text-slate-600">Basic Salary</span>
@@ -362,7 +362,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                       <span className="font-bold text-xs uppercase tracking-wider text-rose-500">Deductions</span>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">Amount</span>
+                      <span className="text-xs font-bold text-slate-500 uppercase">Amount</span>
                     </div>
                     {payroll.advancesDeducted > 0 && (
                       <div className="flex justify-between text-xs text-rose-700">
@@ -389,7 +389,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                       </div>
                     )}
                     {payroll.totalDeductions === 0 && (
-                      <div className="text-xs text-slate-400 italic py-2">No deductions recorded</div>
+                      <div className="text-xs text-slate-500 italic py-2">No deductions recorded</div>
                     )}
                   </div>
                   <div className="flex justify-between items-center pt-3 border-t border-slate-200 mt-4 text-xs font-bold text-rose-600">
@@ -402,7 +402,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
               {/* Net Payable Highlight Banner */}
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
                     Take Home Pay
                   </span>
                   <div className="text-xs text-slate-600">
@@ -413,8 +413,8 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                   <div className="text-2xl font-black text-blue-700 font-mono tracking-tight">
                     {formatMoney(payroll.netPayable)}
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    {payroll.paymentStatus === 'PAID' ? `Paid on ${payroll.paidAt ? new Date(payroll.paidAt).toLocaleDateString() : 'Today'}` : 'Pending Disbursement'}
+                  <div className="text-xs text-slate-500">
+                    {payroll.paymentStatus === 'PAID' ? `Paid on ${payroll.paidAt ? new Date(payroll.paidAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Today'}` : 'Pending Disbursement'}
                   </div>
                 </div>
               </div>
@@ -436,12 +436,12 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
                 <div>
                   <div className="border-b border-dashed border-slate-300 w-48 mb-2"></div>
                   <p className="font-semibold text-slate-700">Employee Signature</p>
-                  <p className="text-[10px] text-slate-400">Received salary & accepted calculation</p>
+                  <p className="text-xs text-slate-500">Received salary & accepted calculation</p>
                 </div>
                 <div className="text-right">
                   <div className="border-b border-dashed border-slate-300 w-48 mb-2 ml-auto"></div>
                   <p className="font-semibold text-slate-700">Managing Director / Accountant</p>
-                  <p className="text-[10px] text-slate-400">{settings?.companyName || 'Authorized Signatory'}</p>
+                  <p className="text-xs text-slate-500">{settings?.companyName || 'Authorized Signatory'}</p>
                 </div>
               </div>
             </div>

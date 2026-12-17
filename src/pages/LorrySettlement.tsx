@@ -243,13 +243,13 @@ export const LorrySettlement: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
             <RotateCcw className="w-4 h-4" />
-            <span>Step 4: End-of-Day Reconciliation</span>
+            <span>Step 4 of the day</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
             Lorry Day-End Settlement
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Compare morning loaded items against sales bills. Unsold items return to Central Warehouse.
+            Check what came back on the lorry. Unsold stock goes back to the warehouse.
           </p>
         </div>
       </div>
@@ -287,7 +287,7 @@ export const LorrySettlement: React.FC = () => {
                 <span className="font-mono text-xs font-bold uppercase">{lorry.vehicleNumber}</span>
               </div>
               <div className="text-sm font-bold">{lorry.driverName}</div>
-              <div className={`text-xs mt-0.5 sm:mt-1 ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>
+              <div className={`text-xs mt-0.5 sm:mt-1 ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
                 {lorry.route?.name}
               </div>
             </button>
@@ -332,13 +332,18 @@ export const LorrySettlement: React.FC = () => {
               <span className="text-xs text-slate-500 truncate block mt-0.5">
                 {totalRouteExpenses > 0
                   ? `Billed ${formatMoney(activeLoading.cashCollected)} - ${formatMoney(totalRouteExpenses)} exp`
-                  : `Credit: ${formatMoney(activeLoading.creditGiven)}`}
+                  : (() => {
+                      const cheques = Math.max(0, (activeLoading.totalSalesAmount || 0) - (activeLoading.cashCollected || 0) - (activeLoading.creditGiven || 0));
+                      return cheques > 0
+                        ? `Cheques: ${formatMoney(cheques)} • Credit: ${formatMoney(activeLoading.creditGiven)}`
+                        : `Credit: ${formatMoney(activeLoading.creditGiven)}`;
+                    })()}
               </span>
             </div>
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                Stock Discrepancy
+                Stock Difference
               </span>
               <span
                 className={`text-lg sm:text-2xl font-bold mt-1 block font-mono ${totalDiscrepancy > 0 ? 'text-rose-600' : 'text-slate-900'
@@ -356,9 +361,9 @@ export const LorrySettlement: React.FC = () => {
           <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs p-4 sm:p-6 space-y-3 sm:space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 uppercase tracking-wider">
-                Item Reconciliation & Unsold Return
+                Count What Came Back
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Verify returned physical items. Returned units will be added back to warehouse stock.
               </p>
             </div>
@@ -396,7 +401,7 @@ export const LorrySettlement: React.FC = () => {
                               +{row.freeQty} {row.unit}
                             </span>
                           ) : (
-                            <span className="text-slate-400">0</span>
+                            <span className="text-slate-500">0</span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-bold text-slate-800">
@@ -457,7 +462,7 @@ export const LorrySettlement: React.FC = () => {
                   <div key={exp.id} className="p-3 bg-slate-50/60 flex items-center justify-between">
                     <div>
                       <span className="font-semibold text-slate-800 block">{exp.title}</span>
-                      <span className="text-[11px] text-slate-400 font-mono">
+                      <span className="text-xs text-slate-500 font-mono">
                         {exp.expenseNumber} {exp.referenceNumber ? `• Ref #${exp.referenceNumber}` : ''}
                       </span>
                     </div>
@@ -476,7 +481,7 @@ export const LorrySettlement: React.FC = () => {
             ) : (
               <div className="p-3 bg-slate-50 rounded-2xl text-xs text-slate-500 flex items-center justify-between">
                 <span>No route fuel/meals recorded for this trip.</span>
-                <span className="font-mono text-slate-400">Rs. 0.00</span>
+                <span className="font-mono text-slate-500">Rs. 0</span>
               </div>
             )}
           </div>
@@ -579,7 +584,7 @@ export const LorrySettlement: React.FC = () => {
           <h3 className="text-sm sm:text-base font-bold text-slate-800">
             No Active Loading Found for Lorry {selectedLorry?.vehicleNumber}
           </h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
             This lorry has either not been loaded this morning, or has already completed and settled its daily run.
           </p>
         </div>
@@ -594,14 +599,14 @@ export const LorrySettlement: React.FC = () => {
                 <h3 className="text-sm sm:text-base font-bold text-slate-900">
                   Record Route Fuel / Expense
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Lorry {selectedLorry?.vehicleNumber} • Gate Pass {activeLoading?.loadingNumber}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsExpenseModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
+                className="p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
               >
                 <X className="w-4 h-4" />
               </button>

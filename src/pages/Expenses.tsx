@@ -287,7 +287,7 @@ export const Expenses: React.FC = () => {
       const cleanPaidTo = (e.paidTo || '').replace(/"/g, '""');
       const cleanRef = (e.referenceNumber || '').replace(/"/g, '""');
       const cleanNotes = (e.notes || '').replace(/"/g, '""');
-      csv += `"${e.expenseNumber}","${new Date(e.date).toLocaleDateString()}","${e.category}","${cleanTitle}","${vPlate}","${cleanPaidTo}","${e.paymentMethod}","${cleanRef}",${e.amount},"${cleanNotes}"\n`;
+      csv += `"${e.expenseNumber}","${new Date(e.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}","${e.category}","${cleanTitle}","${vPlate}","${cleanPaidTo}","${e.paymentMethod}","${cleanRef}",${e.amount},"${cleanNotes}"\n`;
     });
 
     const encodedUri = encodeURI(csv);
@@ -306,10 +306,10 @@ export const Expenses: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-600 mb-1">
             <TrendingDown className="w-4 h-4" />
-            <span>Operating Expenditures (OPEX)</span>
+            <span>Money Out</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
-            Expenses & Cash Outflow
+            Expenses
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
             Track fleet fuel, driver allowances, maintenance & warehouse overhead linked to Net Profit.
@@ -383,7 +383,7 @@ export const Expenses: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Expenses */}
         <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
+          <div className="flex items-center justify-between text-slate-500 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Total {getPresetLabel()} Expenses
             </span>
@@ -394,16 +394,16 @@ export const Expenses: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-rose-600 font-mono mt-1">
             {formatMoney(summary?.totalAmount || 0)}
           </div>
-          <span className="text-xs text-slate-400 font-medium block mt-1">
+          <span className="text-xs text-slate-500 font-medium block mt-1">
             {summary?.totalCount || 0} expense vouchers recorded
           </span>
         </div>
 
         {/* Fleet Running Costs */}
         <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
+          <div className="flex items-center justify-between text-slate-500 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Fleet & Route Running Costs
+              Lorry Running Costs
             </span>
             <div className="p-2 bg-amber-50 text-amber-600 rounded-xl">
               <Truck className="w-4.5 h-4.5" />
@@ -412,16 +412,16 @@ export const Expenses: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-mono mt-1">
             {formatMoney(summary?.fleetExpenses || 0)}
           </div>
-          <span className="text-xs text-slate-400 font-medium block mt-1">
+          <span className="text-xs text-slate-500 font-medium block mt-1">
             Fuel, driver meal allowances & repairs
           </span>
         </div>
 
         {/* Warehouse Overhead */}
         <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
+          <div className="flex items-center justify-between text-slate-500 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Warehouse & Admin Overhead
+              Office & Warehouse Costs
             </span>
             <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
               <Building2 className="w-4.5 h-4.5" />
@@ -430,16 +430,16 @@ export const Expenses: React.FC = () => {
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-mono mt-1">
             {formatMoney(summary?.overheadExpenses || 0)}
           </div>
-          <span className="text-xs text-slate-400 font-medium block mt-1">
+          <span className="text-xs text-slate-500 font-medium block mt-1">
             Rent, utilities, staff salaries & petty cash
           </span>
         </div>
 
         {/* Cash vs Bank Outflow */}
         <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
-          <div className="flex items-center justify-between text-slate-400 mb-2">
+          <div className="flex items-center justify-between text-slate-500 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Cash Outflow vs Bank
+              Paid by Cash / Bank
             </span>
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
               <Wallet className="w-4.5 h-4.5" />
@@ -470,7 +470,7 @@ export const Expenses: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Search */}
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Search title, receipt #, payee..."
@@ -534,20 +534,20 @@ export const Expenses: React.FC = () => {
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Receipt className="w-4 h-4 text-rose-600" />
-            <span>Expense Ledger</span>
-            <span className="text-xs font-medium text-slate-400">
+            <span>All Expenses</span>
+            <span className="text-xs font-medium text-slate-500">
               ({expenses.length} records)
             </span>
           </h2>
         </div>
 
         {loading ? (
-          <div className="p-12 text-center text-slate-400 text-xs font-medium">
+          <div className="p-12 text-center text-slate-500 text-xs font-medium">
             Syncing expense records...
           </div>
         ) : expenses.length === 0 ? (
           <div className="p-12 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
               <Receipt className="w-6 h-6" />
             </div>
             <p className="text-sm font-bold text-slate-800">No expenses recorded for this period</p>
@@ -565,7 +565,7 @@ export const Expenses: React.FC = () => {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+              <thead className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-xs">
                 <tr>
                   <th className="py-3.5 px-4 sm:px-6">Voucher / Date</th>
                   <th className="py-3.5 px-4">Title & Description</th>
@@ -588,8 +588,8 @@ export const Expenses: React.FC = () => {
                         <span className="font-mono text-xs font-bold text-slate-800 block">
                           {exp.expenseNumber}
                         </span>
-                        <span className="text-[11px] text-slate-400 block mt-0.5">
-                          {new Date(exp.date).toLocaleDateString()}
+                        <span className="text-xs text-slate-500 block mt-0.5">
+                          {new Date(exp.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                         </span>
                       </td>
 
@@ -599,7 +599,7 @@ export const Expenses: React.FC = () => {
                           {exp.title}
                         </span>
                         {exp.notes && (
-                          <span className="text-[11px] text-slate-400 block truncate mt-0.5">
+                          <span className="text-xs text-slate-500 block truncate mt-0.5">
                             {exp.notes}
                           </span>
                         )}
@@ -608,7 +608,7 @@ export const Expenses: React.FC = () => {
                       {/* Category Badge */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${catConfig.badgeClass}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${catConfig.badgeClass}`}
                         >
                           <CatIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>{catConfig.label}</span>
@@ -622,12 +622,12 @@ export const Expenses: React.FC = () => {
                             <span className="font-mono text-xs font-bold px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200/60 rounded-md">
                               {exp.lorry.vehicleNumber}
                             </span>
-                            <span className="text-slate-500 text-[11px]">
+                            <span className="text-slate-500 text-xs">
                               {exp.lorry.driverName}
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-400 text-[11px] italic">
+                          <span className="text-slate-500 text-xs italic">
                             Warehouse Overhead
                           </span>
                         )}
@@ -640,8 +640,8 @@ export const Expenses: React.FC = () => {
                             {exp.paidTo}
                           </span>
                         )}
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
-                          <span className="uppercase font-mono text-[10px] font-bold px-1.5 py-0.5 bg-slate-100 rounded text-slate-600">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5">
+                          <span className="uppercase font-mono text-xs font-bold px-1.5 py-0.5 bg-slate-100 rounded text-slate-600">
                             {exp.paymentMethod}
                           </span>
                           {exp.referenceNumber && (
@@ -663,7 +663,7 @@ export const Expenses: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openEditModal(exp)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
                             title="Edit Expense"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -671,7 +671,7 @@ export const Expenses: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDelete(exp.id, exp.expenseNumber)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
                             title="Delete Expense"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -704,7 +704,7 @@ export const Expenses: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
+                className="p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -733,7 +733,7 @@ export const Expenses: React.FC = () => {
                         }`}
                       >
                         <Icon className={`w-4 h-4 mb-1.5 ${isSelected ? 'text-rose-600' : 'text-slate-500'}`} />
-                        <span className="text-[11px] leading-tight truncate">{config.label}</span>
+                        <span className="text-xs leading-tight truncate">{config.label}</span>
                       </button>
                     );
                   })}
@@ -820,7 +820,7 @@ export const Expenses: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                <span className="text-[11px] text-slate-400 mt-0.5 block">
+                <span className="text-xs text-slate-500 mt-0.5 block">
                   Assigning to a lorry attributes this expense directly to that vehicle's route settlement and margin.
                 </span>
               </div>

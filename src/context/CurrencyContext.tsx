@@ -66,19 +66,22 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const formatCurrency = (amount: number | undefined | null): string => {
-    const num = Number(amount || 0);
+    const num = Math.round(Number(amount || 0) * 100) / 100;
+    // Whole amounts without ".00" (Rs. 1,500); cents only when there are any (Rs. 1,500.50)
+    const decimals = Number.isInteger(num) ? 0 : 2;
     const formattedNum = num.toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
     });
 
+    // A non-breaking space keeps "Rs." and the number on the same line
+    const NBSP = '\u00A0';
     if (currencyConfig.position === 'prefix') {
-      // e.g., "Rs. 1,500.00" or "$1,500.00"
       return currencyConfig.symbol === '$'
         ? `$${formattedNum}`
-        : `${currencyConfig.symbol} ${formattedNum}`;
+        : `${currencyConfig.symbol}${NBSP}${formattedNum}`;
     }
-    return `${formattedNum} ${currencyConfig.symbol}`;
+    return `${formattedNum}${NBSP}${currencyConfig.symbol}`;
   };
 
   return (

@@ -182,7 +182,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
             <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 text-xs">
               <div className="flex items-center gap-1.5 text-slate-600 font-medium">
                 <span>Payment Amount</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
               </div>
               <span className="font-mono font-bold text-emerald-600">
                 - {formatMoney(numAmount)}
@@ -210,7 +210,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
           {/* Bill-to-Bill Knock-off Breakdown (Ultra minimal) */}
           {unpaidBills.length > 0 && (
             <div className="p-3 bg-slate-50 border border-slate-200/70 rounded-2xl space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider">
                 <span>Unsettled Bills ({unpaidBills.length})</span>
                 <span className="text-blue-600 font-semibold normal-case">FIFO auto-cleared</span>
               </div>
@@ -231,7 +231,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
                           {b.paperBillNumber || b.orderNumber}
                         </span>
                         {b.daysOpen !== undefined && (
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-xs text-slate-500">
                             • {b.daysOpen === 0 ? 'Today' : `${b.daysOpen}d ago`}
                           </span>
                         )}
@@ -240,7 +240,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
                         <span className="font-mono font-bold text-rose-600">
                           {formatMoney(billDue)}
                         </span>
-                        <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
+                        <span className="text-xs font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
                           Settle
                         </span>
                       </div>
@@ -257,7 +257,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
               Payment Amount ({currencyConfig.symbol}) *
             </label>
             <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 font-mono">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 font-mono">
                 {currencyConfig.symbol}
               </span>
               <input
@@ -278,21 +278,21 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleQuickAmount(outstanding)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 transition border border-blue-200/60"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 transition border border-blue-200/60"
                 >
                   Pay Full ({formatMoney(outstanding)})
                 </button>
                 <button
                   type="button"
                   onClick={() => handleQuickAmount(Math.round(outstanding / 2))}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                 >
                   50% ({formatMoney(Math.round(outstanding / 2))})
                 </button>
                 <button
                   type="button"
                   onClick={() => handleQuickAmount(Math.round(outstanding / 4))}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                 >
                   25% ({formatMoney(Math.round(outstanding / 4))})
                 </button>
@@ -352,7 +352,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
             <div className="p-3.5 bg-blue-50/60 border border-blue-200/80 rounded-2xl space-y-3 animate-fadeIn">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-blue-900 block mb-1">
+                  <label className="text-xs font-bold text-blue-900 block mb-1">
                     Cheque Number *
                   </label>
                   <input
@@ -365,7 +365,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-blue-900 block mb-1">
+                  <label className="text-xs font-bold text-blue-900 block mb-1">
                     Bank Name
                   </label>
                   <input
@@ -379,7 +379,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-blue-900 block mb-1">
+                <label className="text-xs font-bold text-blue-900 block mb-1">
                   Cheque Maturity Date
                 </label>
                 <input
@@ -395,7 +395,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
           {/* Bank Transfer Reference */}
           {paymentMethod === 'BANK_TRANSFER' && (
             <div className="p-3.5 bg-purple-50/60 border border-purple-200/80 rounded-2xl space-y-2 animate-fadeIn">
-              <label className="text-[11px] font-bold text-purple-900 block">
+              <label className="text-xs font-bold text-purple-900 block">
                 Bank Deposit Slip / Reference Number
               </label>
               <input

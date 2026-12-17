@@ -211,7 +211,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
     }
   };
 
-  const currentDateStr = new Date().toLocaleDateString();
+  const currentDateStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const currentTimeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -230,7 +230,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
               <h3 className="font-bold text-slate-900 text-xs sm:text-sm">
                 Rep's Bills Summary Slip
               </h3>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-xs text-slate-500">
                 {lorry?.vehicleNumber || 'Route Lorry'} • {activeBills.length} Bills
               </p>
             </div>
@@ -270,7 +270,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-xl transition cursor-pointer"
+              className="p-1.5 text-slate-500 hover:text-slate-600 hover:bg-slate-200/60 rounded-xl transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -280,8 +280,8 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
         {/* Scope Selector (If active filter exists) */}
         {hasFilter && (
           <div className="px-4 py-2 bg-slate-100/70 border-b border-slate-200/60 flex items-center justify-between text-xs print:hidden shrink-0">
-            <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-              <Filter className="w-3 h-3 text-slate-400" />
+            <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
+              <Filter className="w-3 h-3 text-slate-500" />
               Print Scope:
             </span>
             <div className="flex items-center gap-1">
@@ -338,7 +338,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
           id="printable-summary"
           className="flex-1 overflow-y-auto bg-slate-100/60 p-3 sm:p-5 print:p-0 print:bg-white"
         >
-          <div className="receipt-80mm max-w-[340px] w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 rounded-2xl text-black font-mono text-[11px] leading-tight select-text print:shadow-none print:border-none print:p-0 print:max-w-none">
+          <div className="receipt-80mm max-w-[340px] w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 rounded-2xl text-black font-mono text-xs leading-tight select-text print:shadow-none print:border-none print:p-0 print:max-w-none">
             {/* Header: Logo & Company details */}
             <div className="text-center space-y-1 pb-2">
               <div className="flex justify-center mb-1">
@@ -352,17 +352,17 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
               <h2 className="text-sm sm:text-base font-black tracking-wider uppercase text-black leading-tight">
                 {companySettings?.companyName || 'Suriya Sri Holdings'}
               </h2>
-              <p className="text-[10px] text-black font-medium leading-tight">
+              <p className="text-xs text-black font-medium leading-tight">
                 {companySettings?.address || '431 Madawala Road, Nawayalathenna, Katugastota'}
               </p>
-              <p className="text-[10px] text-black font-bold">
+              <p className="text-xs text-black font-bold">
                 Tel: {companySettings?.phone || '077 022 2802 / 077 161 6370 / 075 777 8222'}
               </p>
-              <p className="text-[9.5px] text-black font-medium">
+              <p className="text-xs text-black font-medium">
                 Email: {companySettings?.email || 'suriyasriholdings@gmail.com'}
               </p>
               {companySettings?.registrationNumber && (
-                <p className="text-[9px] text-black">
+                <p className="text-xs text-black">
                   Reg No: {companySettings.registrationNumber}
                 </p>
               )}
@@ -370,13 +370,13 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
 
             {/* Title */}
             <div className="border-t-2 border-black my-1.5" />
-            <div className="text-center font-bold text-[11px] py-0.5 tracking-wider uppercase">
+            <div className="text-center font-bold text-xs py-0.5 tracking-wider uppercase">
               *** SALES REP BILLS SUMMARY ***
             </div>
             <div className="border-t border-black border-dashed my-1.5" />
 
             {/* Rep & Lorry Metadata */}
-            <div className="space-y-0.5 text-[10px]">
+            <div className="space-y-0.5 text-xs">
               <div className="flex justify-between">
                 <span>Date: {currentDateStr}</span>
                 <span>Time: {currentTimeStr}</span>
@@ -398,7 +398,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
                 </div>
               )}
               {selectedScope === 'FILTERED' && activeFilter !== 'ALL' && (
-                <div className="text-center font-bold text-[10px] py-0.5 text-blue-700">
+                <div className="text-center font-bold text-xs py-0.5 text-blue-700">
                   [Filter: {activeFilter} BILLS ONLY]
                 </div>
               )}
@@ -406,32 +406,32 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
 
             {/* KPI Summary Block */}
             <div className="border-t border-black border-dashed my-2" />
-            <div className="space-y-1 text-[11px]">
+            <div className="space-y-1 text-xs">
               <div className="flex justify-between font-black text-xs sm:text-sm">
                 <span>TOTAL SALES:</span>
                 <span>{formatMoney(summaryMetrics.totalValue)}</span>
               </div>
-              <div className="flex justify-between text-[10px] text-slate-600">
+              <div className="flex justify-between text-xs text-slate-600">
                 <span>Total Bills Issued:</span>
                 <span className="font-bold">{summaryMetrics.totalBills} bills</span>
               </div>
 
               <div className="border-t border-slate-300 my-1" />
 
-              <div className="flex justify-between text-[10.5px]">
+              <div className="flex justify-between text-xs">
                 <span>Cash Collected ({summaryMetrics.cashCount}):</span>
                 <span className="font-bold text-emerald-800">
                   {formatMoney(summaryMetrics.totalCash)}
                 </span>
               </div>
-              <div className="flex justify-between text-[10.5px]">
+              <div className="flex justify-between text-xs">
                 <span>Credit Issued ({summaryMetrics.creditCount}):</span>
                 <span className="font-bold text-rose-800">
                   {formatMoney(summaryMetrics.totalCredit)}
                 </span>
               </div>
               {summaryMetrics.totalCheque > 0 && (
-                <div className="flex justify-between text-[10.5px]">
+                <div className="flex justify-between text-xs">
                   <span>Cheques ({summaryMetrics.chequeCount}):</span>
                   <span className="font-bold text-orange-800">
                     {formatMoney(summaryMetrics.totalCheque)}
@@ -442,17 +442,17 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
 
             {/* Itemized Bills Table */}
             <div className="border-t-2 border-black my-2" />
-            <div className="text-center font-bold text-[10px] uppercase tracking-wider pb-1">
+            <div className="text-center font-bold text-xs uppercase tracking-wider pb-1">
               BILLS BREAKDOWN ({activeBills.length})
             </div>
             <div className="border-t border-black border-dashed mb-1.5" />
 
             {activeBills.length === 0 ? (
-              <div className="py-4 text-center text-[10px] text-slate-400">
+              <div className="py-4 text-center text-xs text-slate-500">
                 No bills recorded for this selection.
               </div>
             ) : (
-              <div className="space-y-2 text-[10px]">
+              <div className="space-y-2 text-xs">
                 {activeBills.map((bill, idx) => {
                   const slipNo = bill.paperBillNumber || bill.orderNumber;
                   const time = new Date(bill.createdAt).toLocaleTimeString([], {
@@ -479,7 +479,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
                           {bill.customer?.companyName || bill.customer?.name}
                         </span>
                         <span
-                          className={`font-semibold text-[9.5px] px-1 rounded ${
+                          className={`font-semibold text-xs px-1 rounded ${
                             isCash
                               ? 'bg-emerald-50 text-emerald-800'
                               : isCheque
@@ -503,19 +503,19 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
             {productSummary.length > 0 && (
               <>
                 <div className="border-t-2 border-black my-2.5" />
-                <div className="text-center font-bold text-[10px] uppercase tracking-wider pb-1">
+                <div className="text-center font-bold text-xs uppercase tracking-wider pb-1">
                   CONSOLIDATED PRODUCT SALES
                 </div>
                 <div className="border-t border-black border-dashed mb-1.5" />
 
-                <div className="space-y-1.5 text-[10px]">
+                <div className="space-y-1.5 text-xs">
                   {productSummary.map((prod) => (
                     <div key={prod.name} className="flex justify-between items-start leading-tight">
                       <div className="min-w-0 pr-1">
                         <span className="font-semibold text-black block truncate">
                           {prod.name}
                         </span>
-                        <span className="text-[9px] text-slate-600">
+                        <span className="text-xs text-slate-600">
                           {prod.quantity} {prod.unit}
                           {prod.freeQuantity > 0 && (
                             <span className="text-emerald-700 font-bold ml-1">
@@ -530,7 +530,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
                     </div>
                   ))}
 
-                  <div className="border-t border-dashed border-black pt-1 mt-1 flex justify-between font-bold text-[10.5px]">
+                  <div className="border-t border-dashed border-black pt-1 mt-1 flex justify-between font-bold text-xs">
                     <span>Total Sold Units:</span>
                     <span>
                       {totalProductUnits} pcs
@@ -543,40 +543,40 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
 
             {/* Signatures Tear-off */}
             <div className="border-t-2 border-black my-3" />
-            <div className="pt-2 pb-1 space-y-4 text-[9.5px]">
+            <div className="pt-2 pb-1 space-y-4 text-xs">
               <div className="flex justify-between text-center pt-4">
                 <div className="w-[45%]">
                   <div className="border-b border-black border-dashed mb-1" />
                   <span className="font-bold block">Sales Rep Sign</span>
-                  <span className="text-[8.5px] text-slate-500">
+                  <span className="text-xs text-slate-500">
                     {user?.fullName || 'Sales Rep'}
                   </span>
                 </div>
                 <div className="w-[45%]">
                   <div className="border-b border-black border-dashed mb-1" />
                   <span className="font-bold block">Cashier / Supervisor</span>
-                  <span className="text-[8.5px] text-slate-500">Sign & Stamp</span>
+                  <span className="text-xs text-slate-500">Sign & Stamp</span>
                 </div>
               </div>
 
-              <div className="text-center text-[9px] text-slate-500 pt-1">
+              <div className="text-center text-xs text-slate-500 pt-1">
                 <p>Goods and cash accounted for settlement.</p>
                 <p>Keep for accounting and stock reconciliation.</p>
               </div>
 
               {/* Powered By Footer */}
               <div className="pt-2 border-t border-black border-dashed text-center space-y-0.5 select-none text-black">
-                <p className="text-[9px] font-semibold tracking-wide">
+                <p className="text-xs font-semibold tracking-wide">
                   Powered By J&amp;co. Software Solution
                 </p>
-                <p className="text-[8.5px] font-mono font-medium">
+                <p className="text-xs font-mono font-medium">
                   +94 77 065 4279
                 </p>
               </div>
             </div>
 
             {/* Bottom Thermal Margin */}
-            <div className="pt-3 text-center text-[8px] text-slate-400 print:text-black">
+            <div className="pt-3 text-center text-xs text-slate-500 print:text-black">
               - - - - - - - - - - - - - - - - - -
             </div>
           </div>

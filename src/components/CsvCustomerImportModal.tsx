@@ -205,7 +205,7 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1 rounded-xl cursor-pointer"
+            className="text-slate-500 hover:text-slate-700 p-1 rounded-xl cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -286,7 +286,7 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
               </div>
               <div className="border border-slate-200 rounded-2xl overflow-x-auto max-h-60">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-400 border-b border-slate-100 sticky top-0">
+                  <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-500 border-b border-slate-100 sticky top-0">
                     <tr>
                       <th className="py-2 px-3">Code</th>
                       <th className="py-2 px-3">Name</th>

@@ -191,28 +191,28 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-4 sm:space-y-6 overflow-y-auto h-full pb-24 md:pb-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 pb-4 sm:pb-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 pb-4 sm:pb-6">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
             <Building2 className="w-4 h-4" />
-            <span>Accounts & Debt Ledger</span>
+            <span>Shops & Balances</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
-            Retail Accounts & Routes
+            Customers
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-0.5 sm:mt-1">
             Manage store credit, collect customer balances, and issue official settlement receipts.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="bg-white px-3.5 py-2 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500">Total Market Debt:</span>
+            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">Total Owed by Shops:</span>
             <span className="text-sm font-bold font-mono text-amber-600">
               {formatMoney(totalOutstandingAll)}
             </span>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60">
-              {customersWithDebt.length} accounts
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 whitespace-nowrap">
+              {customersWithDebt.length} {customersWithDebt.length === 1 ? 'shop' : 'shops'}
             </span>
           </div>
 
@@ -229,7 +229,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0071E3] hover:bg-blue-600 active:scale-[0.98] text-white font-semibold rounded-2xl shadow-sm transition text-xs shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            Register Client
+            Add Shop
           </button>
         </div>
       </div>
@@ -253,7 +253,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
       {/* Search & Route Filter Bar */}
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <div className="relative w-full sm:w-80 md:w-96 shrink-0">
-          <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
           <input
             type="text"
             placeholder="Search by client name, code, phone, shop..."
@@ -265,7 +265,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+              className="absolute right-2.5 top-2.5 p-0.5 text-slate-500 hover:text-slate-700 rounded-md cursor-pointer"
               title="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -319,6 +319,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                     </span>
                     <CreditRiskBadge creditRisk={c.creditRisk} compact />
                   </div>
+                  {(c.pricingTier !== 'STANDARD' || (c.discountPercentage || 0) > 0) && (
                   <span
                     className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
                       c.pricingTier === 'VIP'
@@ -328,19 +329,20 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                         : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {c.pricingTier} ({c.discountPercentage}%)
+                    {c.pricingTier === 'VIP' ? 'VIP' : c.pricingTier === 'WHOLESALE' ? 'Wholesale' : 'Standard'} ({c.discountPercentage}% off)
                   </span>
+                  )}
                 </div>
 
                 <h3 className="text-lg font-bold text-slate-900 leading-snug">{c.name}</h3>
                 {c.companyName && (
                   <p className="text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-1">
-                    <Building2 className="w-3.5 h-3.5 text-slate-400" /> {c.companyName}
+                    <Building2 className="w-3.5 h-3.5 text-slate-500" /> {c.companyName}
                   </p>
                 )}
 
                 {c.route && (
-                  <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-lg">
+                  <div className="mt-2 inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-lg">
                     <Compass className="w-3 h-3" />
                     <span>{c.route.name}</span>
                   </div>
@@ -348,16 +350,16 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
 
                 <div className="mt-4 space-y-2 text-xs text-slate-600">
                   <p className="flex items-center gap-2">
-                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    <Phone className="w-3.5 h-3.5 text-slate-500" />
                     <span className="font-mono">{c.phone}</span>
                   </p>
                   <p className="flex items-start gap-2">
-                    <MapPin className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${c.latitude != null ? 'text-blue-600' : 'text-slate-400'}`} />
+                    <MapPin className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${c.latitude != null ? 'text-blue-600' : 'text-slate-500'}`} />
                     <span className="line-clamp-2">
                       {c.deliveryAddress}, {c.city}
                       {c.latitude != null && (
-                        <span className="ml-1.5 inline-flex items-center text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded-md border border-blue-200/50">
-                          GPS Pinned
+                        <span className="ml-1.5 inline-flex items-center text-xs font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded-md border border-blue-200/50">
+                          On map
                         </span>
                       )}
                     </span>
@@ -366,10 +368,10 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               </div>
 
               {/* Card Footer with Balance Due & Quick Actions */}
-              <div className="border-t border-slate-100 mt-6 pt-4 flex items-center justify-between gap-2">
+              <div className="border-t border-slate-100 mt-6 pt-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                    Balance Due
+                  <span className="text-xs uppercase font-bold text-slate-500 block tracking-wider whitespace-nowrap">
+                    Owes
                   </span>
                   <span
                     className={`text-base font-bold font-mono ${
@@ -379,7 +381,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                     {formatMoney(c.outstandingBalance || 0)}
                   </span>
                   {(c.emptyBottleBalance || 0) > 0 && (
-                    <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-50 border border-cyan-200/80 text-cyan-800 text-[10px] font-bold">
+                    <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-50 border border-cyan-200/80 text-cyan-800 text-xs font-bold">
                       🍾 {c.emptyBottleBalance} Bottles Owed
                     </span>
                   )}
@@ -396,7 +398,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                     title="Record Credit Payment / Settlement"
                   >
                     <Wallet className="w-3.5 h-3.5" />
-                    <span>Settle</span>
+                    <span className="whitespace-nowrap">Receive Payment</span>
                   </button>
 
                   <button
@@ -410,7 +412,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
 
                   <button
                     onClick={() => openEditModal(c)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition"
+                    className="p-1.5 text-slate-500 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition"
                     title="Edit Client"
                   >
                     <Edit3 className="w-4 h-4" />
@@ -431,7 +433,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               <div className="flex items-start justify-between border-b border-slate-100 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-slate-400 px-2 py-0.5 bg-slate-100 rounded-md">
+                    <span className="text-xs font-mono font-bold text-slate-500 px-2 py-0.5 bg-slate-100 rounded-md">
                       {historyCustomer.code}
                     </span>
                     <h2 className="text-xl font-bold text-slate-900">{historyCustomer.name}</h2>
@@ -463,7 +465,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                   </button>
                   <button
                     onClick={() => setHistoryCustomer(null)}
-                    className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
+                    className="p-2 text-slate-500 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -473,7 +475,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               {/* Credit Risk & Aging Breakdown Card */}
               {historyCustomer.creditRisk && (
                 <div className="mt-4">
-                  <CustomerAgingCard creditRisk={historyCustomer.creditRisk} currency={formatMoney(0).split(' ')[0]} />
+                  <CustomerAgingCard creditRisk={historyCustomer.creditRisk} currency={formatMoney(0).split(/\s|\u00A0/)[0]} />
                 </div>
               )}
 
@@ -522,12 +524,12 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               {/* Tab Content */}
               <div className="py-4">
                 {loadingHistory ? (
-                  <div className="py-12 text-center text-xs text-slate-400">Loading history records...</div>
+                  <div className="py-12 text-center text-xs text-slate-500">Loading history records...</div>
                 ) : historyTab === 'BOTTLES' ? (
                   <div className="space-y-3">
                     <div className="p-3.5 rounded-2xl bg-cyan-50/70 border border-cyan-200 flex items-center justify-between">
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-800 block">
+                        <span className="text-xs font-bold uppercase tracking-wider text-cyan-800 block">
                           Current Empty Bottle Balance
                         </span>
                         <span className="text-lg font-extrabold font-mono text-cyan-950">
@@ -560,7 +562,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                     </div>
 
                     {bottleLedger.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-slate-400">
+                      <div className="py-10 text-center text-xs text-slate-500">
                         No empty bottle transactions recorded yet.
                       </div>
                     ) : (
@@ -571,17 +573,17 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                               <div className="flex items-center gap-2 font-bold text-slate-800">
                                 <span>{bt.order?.orderNumber || bt.type}</span>
                                 {bt.totalFeeCharged > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-mono">
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-mono">
                                     Fee: {formatMoney(bt.totalFeeCharged)}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-500 mt-0.5">
-                                {new Date(bt.createdAt).toLocaleDateString()} • Fulls: {bt.deliveredFulls} | Good: {bt.returnedGood} | Damaged: {bt.damagedBottles} | Missing: {bt.missingCharged + bt.missingRetained}
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {new Date(bt.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} • Fulls: {bt.deliveredFulls} | Good: {bt.returnedGood} | Damaged: {bt.damagedBottles} | Missing: {bt.missingCharged + bt.missingRetained}
                               </p>
                             </div>
                             <div className="text-right">
-                              <span className="text-[10px] text-slate-400 block">Balance</span>
+                              <span className="text-xs text-slate-500 block">Balance</span>
                               <span className="font-mono font-bold text-cyan-800">{bt.balanceAfter} btls</span>
                             </div>
                           </div>
@@ -592,7 +594,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                 ) : historyTab === 'ORDERS' ? (
                   /* Orders Tab */
                   customerOrders.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-400">
+                    <div className="py-12 text-center text-xs text-slate-500">
                       No sales orders logged for this client yet.
                     </div>
                   ) : (
@@ -606,13 +608,13 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                             <div className="flex items-center gap-2">
                               <p className="font-mono font-bold text-xs text-slate-900">{order.orderNumber}</p>
                               {order.paperBillNumber && (
-                                <span className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded font-mono font-semibold">
+                                <span className="text-xs text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded font-mono font-semibold">
                                   Slip: {order.paperBillNumber}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              {new Date(order.createdAt).toLocaleDateString('en-US', {
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {new Date(order.createdAt).toLocaleDateString('en-GB', {
                                 month: 'short',
                                 day: 'numeric',
                                 year: 'numeric'
@@ -627,12 +629,12 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                             </p>
                             <div className="flex items-center justify-end gap-1.5 mt-0.5">
                               {order.paymentStatus !== 'PAID' && (order.balanceAmount !== undefined ? order.balanceAmount : (order.netTotal - (order.paidAmount || 0))) > 0 && (
-                                <span className="text-[10px] font-mono font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
+                                <span className="text-xs font-mono font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
                                   Due: {formatMoney(order.balanceAmount !== undefined ? order.balanceAmount : Math.max(0, order.netTotal - (order.paidAmount || 0)))}
                                 </span>
                               )}
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-block ${
+                                className={`text-xs font-bold px-2 py-0.5 rounded-full inline-block ${
                                   order.paymentStatus === 'PAID'
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : order.paymentStatus === 'PARTIAL'
@@ -652,7 +654,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                   /* Payments Tab */
                   customerPayments.length === 0 ? (
                     <div className="py-12 text-center space-y-2">
-                      <p className="text-xs text-slate-400">No payment receipts recorded for this client yet.</p>
+                      <p className="text-xs text-slate-500">No payment receipts recorded for this client yet.</p>
                       <button
                         onClick={() => openPaymentModal(historyCustomer)}
                         className="px-3.5 py-2 bg-emerald-50 text-emerald-700 font-bold text-xs rounded-xl hover:bg-emerald-100 transition inline-flex items-center gap-1.5"
@@ -673,13 +675,13 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                               <span className="font-mono font-bold text-xs text-emerald-800">
                                 {p.receiptNumber}
                               </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-mono">
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-mono">
                                 {p.paymentMethod}
                               </span>
                             </div>
 
-                            <p className="text-[11px] text-slate-500 mt-1">
-                              {new Date(p.createdAt).toLocaleDateString('en-US', {
+                            <p className="text-xs text-slate-500 mt-1">
+                              {new Date(p.createdAt).toLocaleDateString('en-GB', {
                                 month: 'short',
                                 day: 'numeric',
                                 year: 'numeric'
@@ -688,12 +690,12 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                             </p>
 
                             {p.chequeNumber && (
-                              <p className="text-[10px] font-mono text-blue-700 mt-0.5">
+                              <p className="text-xs font-mono text-blue-700 mt-0.5">
                                 Cheque: {p.chequeNumber} {p.bankName ? `(${p.bankName})` : ''}
                               </p>
                             )}
                             {p.reference && (
-                              <p className="text-[10px] font-mono text-purple-700 mt-0.5">
+                              <p className="text-xs font-mono text-purple-700 mt-0.5">
                                 Ref: {p.reference}
                               </p>
                             )}
@@ -704,7 +706,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                               <p className="font-extrabold text-sm text-emerald-600 font-mono">
                                 + {formatMoney(p.amount)}
                               </p>
-                              <span className="text-[10px] text-slate-400 font-medium">Settled</span>
+                              <span className="text-xs text-slate-500 font-medium">Settled</span>
                             </div>
 
                             <div className="flex items-center gap-1 pl-2">
@@ -713,14 +715,14 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                                   setActiveReceiptPayment(p);
                                   setIsReceiptModalOpen(true);
                                 }}
-                                className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-white transition"
+                                className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-white transition"
                                 title="Print Receipt Voucher"
                               >
                                 <Printer className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 onClick={() => handleVoidPayment(p.id)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-white transition"
+                                className="p-1.5 text-slate-500 hover:text-rose-600 rounded-lg hover:bg-white transition"
                                 title="Void / Cancel Payment"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />

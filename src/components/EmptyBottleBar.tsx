@@ -66,7 +66,7 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
             <span className="text-xs font-bold text-cyan-950 uppercase tracking-wider">
               Empty Bottles (හිස් බෝතල්)
             </span>
-            <div className="flex items-center gap-2 mt-0.5 text-[11px] font-medium text-cyan-800 flex-wrap">
+            <div className="flex items-center gap-2 mt-0.5 text-xs font-medium text-cyan-800 flex-wrap">
               {deliveredBottles > 0 && (
                 <span>
                   Delivered: <strong className="font-mono">{deliveredBottles}</strong>
@@ -77,7 +77,7 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
                   Shop Owes: {customerBottleBalance} btls
                 </span>
               )}
-              <span className="px-1.5 py-0.2 bg-cyan-100 text-cyan-900 rounded font-semibold text-[10px]">
+              <span className="px-1.5 py-0.2 bg-cyan-100 text-cyan-900 rounded font-semibold text-xs">
                 Max: {maxReturnable} ({currentTotal} accounted)
               </span>
             </div>
@@ -88,7 +88,7 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
           <button
             type="button"
             onClick={handleQuickAllReturned}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-cyan-100/70 text-cyan-800 border border-cyan-200 text-[11px] font-bold shadow-2xs transition cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-cyan-100/70 text-cyan-800 border border-cyan-200 text-xs font-bold shadow-2xs transition cursor-pointer"
           >
             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
             <span>All Good ({Math.min(deliveredBottles, maxReturnable)})</span>
@@ -101,10 +101,10 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
         {/* Good Empties Returned */}
         <div className="bg-white border border-slate-200/90 rounded-xl p-2.5 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
               Good Returned
             </span>
-            <span className="text-[10px] font-semibold text-emerald-600">No Fee</span>
+            <span className="text-xs font-semibold text-emerald-600">No Fee</span>
           </div>
           <div className="flex items-center justify-between gap-1.5">
             <button
@@ -138,10 +138,10 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
         {/* Damaged Empties */}
         <div className="bg-white border border-amber-200/90 rounded-xl p-2.5 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
               Damaged (පළුදු)
             </span>
-            <span className="text-[10px] font-mono font-bold text-amber-700">
+            <span className="text-xs font-mono font-bold text-amber-700">
               {formatMoney(depositRate)}/ea
             </span>
           </div>
@@ -177,13 +177,13 @@ export const EmptyBottleBar: React.FC<EmptyBottleBarProps> = ({
         {/* Missing / Lost Empties */}
         <div className="bg-white border border-rose-200/90 rounded-xl p-2.5 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
+            <span className="text-xs font-bold uppercase tracking-wider text-rose-800">
               Missing (අස්ථානගත)
             </span>
             <button
               type="button"
               onClick={() => onChange({ ...value, chargeMissing: !value.chargeMissing })}
-              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide transition cursor-pointer ${
+              className={`px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide transition cursor-pointer ${
                 value.chargeMissing
                   ? 'bg-rose-600 text-white'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'

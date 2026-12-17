@@ -144,7 +144,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
         </button>
         <div className="text-center">
           <h2 className="text-lg font-bold text-slate-900">Point of Sale & Distribution Entry</h2>
-          <p className="text-xs text-slate-400">Rapid order creation with auto-calculated discounts</p>
+          <p className="text-xs text-slate-500">Rapid order creation with auto-calculated discounts</p>
         </div>
         <div className="w-24 text-right">
           <span className="text-xs px-2.5 py-1 bg-blue-50 text-blue-700 font-bold rounded-lg">
@@ -167,7 +167,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
           {/* Customer Selection Card */}
           <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="w-full sm:w-7/12">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-1.5">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1.5">
                 <UserCheck className="w-3.5 h-3.5 text-blue-500" />
                 Select Customer / Store Account
               </label>
@@ -186,11 +186,11 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
 
             {selectedCustomer && (
               <div className="text-left sm:text-right border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
-                <span className="text-xs text-slate-400 font-semibold block">Outstanding Credit</span>
+                <span className="text-xs text-slate-500 font-semibold block">Outstanding Credit</span>
                 <span className={`text-lg font-bold ${selectedCustomer.outstandingBalance > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
                   {formatCurrency(selectedCustomer.outstandingBalance)}
                 </span>
-                <span className="text-[11px] text-slate-400 block">
+                <span className="text-xs text-slate-500 block">
                   Limit: {formatCurrency(selectedCustomer.creditLimit)}
                 </span>
               </div>
@@ -200,7 +200,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
           {/* Search & Categories */}
           <div className="space-y-3">
             <div className="relative">
-              <Search className="w-5 h-5 absolute left-4 top-3.5 text-slate-400" />
+              <Search className="w-5 h-5 absolute left-4 top-3.5 text-slate-500" />
               <input
                 type="text"
                 placeholder="Search products by SKU or name..."
@@ -253,7 +253,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
                   )}
 
                   <div className="flex justify-between items-start mb-2 pr-6">
-                    <span className="text-xs font-mono text-slate-400 font-bold">{product.sku}</span>
+                    <span className="text-xs font-mono text-slate-500 font-bold">{product.sku}</span>
                   </div>
 
                   <h4 className="font-semibold text-slate-900 text-base leading-snug line-clamp-2">
@@ -290,19 +290,19 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
                 <Receipt className="w-5 h-5 text-blue-600" />
                 Distribution Manifest
               </h3>
-              <span className="text-xs text-slate-400 font-medium">
+              <span className="text-xs text-slate-500 font-medium">
                 {cart.length} {cart.length === 1 ? 'Line Item' : 'Line Items'}
               </span>
             </div>
 
             {/* Cart Items List */}
             {cart.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-400">
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-500">
                 <div className="w-14 h-14 rounded-full bg-slate-50 flex items-center justify-center mb-3">
                   <Receipt className="w-6 h-6 text-slate-300" />
                 </div>
                 <p className="font-semibold text-slate-700">Order is currently empty</p>
-                <p className="text-xs text-slate-400 max-w-xs mt-1">
+                <p className="text-xs text-slate-500 max-w-xs mt-1">
                   Click on any available product on the left catalog to add cases or units to this delivery.
                 </p>
               </div>
@@ -317,7 +317,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
                       <p className="text-sm font-bold text-slate-900 truncate">
                         {item.product.name}
                       </p>
-                      <p className="text-xs text-slate-400 font-medium">
+                      <p className="text-xs text-slate-500 font-medium">
                         {formatCurrency(item.product.unitPrice)} / {item.product.unit}
                       </p>
                     </div>
@@ -417,7 +417,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ onBack, onOrderCompleted
               onClick={handleCompleteOrder}
               className={`w-full py-4 rounded-2xl font-bold text-white text-base shadow-sm transition-all duration-150 flex items-center justify-center gap-2 ${
                 cart.length === 0 || submitting
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                   : 'bg-[#0071E3] hover:bg-[#0077ED] active:scale-[0.99]'
               }`}
             >

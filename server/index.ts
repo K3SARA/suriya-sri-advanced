@@ -478,6 +478,19 @@ async function nextReceiptNumber(db: { customerPayment: typeof prisma.customerPa
 // Re-run an operation when two requests picked the same new number at the same moment
 // (unique constraint P2002) or the database reported a write conflict (P2034).
 /** Combine lines for the same product (quantity and free quantity added), dropping empty lines. */
+/**
+ * How one bill was paid, used by every report so the numbers always agree:
+ * cheque = whole bill when paid by cheque; cash = cash taken (never more than the bill); credit = the rest.
+ */
+function splitBillPayment(o: { netTotal?: number | null; paymentMethod?: string | null; cashReceived?: number | null }) {
+  const net = o.netTotal || 0;
+  const cheque = o.paymentMethod === 'CHEQUE' ? net : 0;
+  const cash = cheque > 0 ? 0 : Math.min(net, Math.max(0, o.cashReceived || 0));
+  const credit = Math.max(0, net - cash - cheque);
+  const billType = cheque > 0 ? 'CHEQUE' : credit <= 0.005 ? 'CASH' : cash > 0 ? 'PARTIAL' : 'CREDIT';
+  return { cash, cheque, credit, billType };
+}
+
 function mergeStockLines(list: any): any[] {
   const byProduct = new Map<string, any>();
   for (const i of Array.isArray(list) ? list : []) {
@@ -10157,10 +10170,16 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
           lorryId: true,
           netTotal: true,
           cashReceived: true,
+          paymentMethod: true,
           createdAt: true
         }
       })
     ]);
+    const sumSplit = (list: typeof orders) => list.reduce((acc, o) => {
+      const s = splitBillPayment(o);
+      acc.cash += s.cash; acc.cheque += s.cheque; acc.credit += s.credit;
+      return acc;
+    }, { cash: 0, cheque: 0, credit: 0 });
 
     // Compute sales, cash, credit for each loading sheet
     const enrichedLoadings = loadings.map(load => {
@@ -10171,16 +10190,18 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
       );
 
       const ordersTotal = matchingOrders.reduce((acc, o) => acc + (o.netTotal || 0), 0);
-      const ordersCash = matchingOrders.reduce((acc, o) => acc + Math.min(o.netTotal || 0, o.cashReceived || 0), 0);
+      const split = sumSplit(matchingOrders);
 
       const totalAllSales = Math.max(load.totalSalesAmount || 0, ordersTotal);
-      const totalCashSales = load.cashCollected > 0 ? load.cashCollected : ordersCash;
-      const totalCreditSale = load.creditGiven > 0 ? load.creditGiven : Math.max(0, totalAllSales - totalCashSales);
+      const totalCashSales = split.cash;
+      const totalChequeSales = split.cheque;
+      const totalCreditSale = Math.max(0, totalAllSales - totalCashSales - totalChequeSales);
 
       return {
         ...load,
         totalAllSales,
         totalCashSales,
+        totalChequeSales,
         totalCreditSale
       };
     });
@@ -10191,15 +10212,13 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
       const lorryOrders = orders.filter(o => o.lorryId === l.id);
 
       const loadsSales = lorryLoads.reduce((sum, ld) => sum + ld.totalAllSales, 0);
-      const loadsCash = lorryLoads.reduce((sum, ld) => sum + ld.totalCashSales, 0);
-      const loadsCredit = lorryLoads.reduce((sum, ld) => sum + ld.totalCreditSale, 0);
-
       const ordersSales = lorryOrders.reduce((sum, o) => sum + (o.netTotal || 0), 0);
-      const ordersCash = lorryOrders.reduce((sum, o) => sum + Math.min(o.netTotal || 0, o.cashReceived || 0), 0);
+      const split = sumSplit(lorryOrders);
 
       const totalAllSales = Math.max(loadsSales, ordersSales);
-      const totalCashSales = loadsCash > 0 ? loadsCash : ordersCash;
-      const totalCreditSale = loadsCredit > 0 ? loadsCredit : Math.max(0, totalAllSales - totalCashSales);
+      const totalCashSales = split.cash;
+      const totalChequeSales = split.cheque;
+      const totalCreditSale = Math.max(0, totalAllSales - totalCashSales - totalChequeSales);
       const cashRatio = totalAllSales > 0 ? (totalCashSales / totalAllSales) * 100 : 0;
       const totalSoldItems = lorryLoads.reduce((sum, ld) => sum + ld.totalSoldItems, 0);
 
@@ -10213,6 +10232,7 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
         ordersCount: lorryOrders.length,
         totalAllSales,
         totalCashSales,
+        totalChequeSales,
         totalCreditSale,
         cashRatio,
         totalSoldItems
@@ -10222,6 +10242,7 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
     // Compute fleet-wide totals
     const totalAllSales = lorrySummaries.reduce((sum, l) => sum + l.totalAllSales, 0);
     const totalCashSales = lorrySummaries.reduce((sum, l) => sum + l.totalCashSales, 0);
+    const totalChequeSales = lorrySummaries.reduce((sum, l) => sum + l.totalChequeSales, 0);
     const totalCreditSale = lorrySummaries.reduce((sum, l) => sum + l.totalCreditSale, 0);
     const totalLoadedItems = enrichedLoadings.reduce((sum, ld) => sum + ld.totalLoadedItems, 0);
     const totalSoldItems = enrichedLoadings.reduce((sum, ld) => sum + ld.totalSoldItems, 0);
@@ -10231,6 +10252,7 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
     const summary = {
       totalAllSales,
       totalCashSales,
+      totalChequeSales,
       totalCreditSale,
       totalLoadedItems,
       totalSoldItems,
@@ -10485,14 +10507,7 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
 
     // How each bill was paid when it was made: cash now, a cheque, or credit (the rest).
     // Cheques are not credit: they are counted on their own.
-    const billSplit = (o: any) => {
-      const net = o.netTotal || 0;
-      const cheque = o.paymentMethod === 'CHEQUE' ? net : 0;
-      const cash = cheque > 0 ? 0 : Math.min(net, Math.max(0, o.cashReceived || 0));
-      const credit = Math.max(0, net - cash - cheque);
-      const billType = cheque > 0 ? 'CHEQUE' : credit <= 0.005 ? 'CASH' : cash > 0 ? 'PARTIAL' : 'CREDIT';
-      return { cash, cheque, credit, billType };
-    };
+    const billSplit = splitBillPayment;
 
     // Build Rep Summaries
     const repSummaries = reps.map(r => {
@@ -11261,7 +11276,7 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
     let chequeSales = 0;
 
     const activeCustomerSet = new Set<string>();
-    const dailyMap = new Map<string, { date: string; label: string; sales: number; ordersCount: number; cash: number; credit: number }>();
+    const dailyMap = new Map<string, { date: string; label: string; sales: number; ordersCount: number; cash: number; cheque: number; credit: number }>();
     const productSalesMap = new Map<string, { id: string; sku: string; name: string; category: string; unitsSold: number; revenue: number }>();
     const categorySalesMap = new Map<string, { category: string; revenue: number; units: number }>();
 
@@ -11275,13 +11290,10 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
         activeCustomerSet.add(order.customerId);
       }
 
-      if (order.paymentMethod === 'CASH') {
-        cashSales += order.netTotal;
-      } else if (order.paymentMethod === 'CHEQUE') {
-        chequeSales += order.netTotal;
-      } else {
-        creditSales += order.netTotal;
-      }
+      const split = splitBillPayment(order);
+      cashSales += split.cash;
+      chequeSales += split.cheque;
+      creditSales += split.credit;
 
       // Daily trend
       const dateKey = order.createdAt.toISOString().slice(0, 10);
@@ -11290,18 +11302,20 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
         const dObj = new Date(order.createdAt);
         dayItem = {
           date: dateKey,
-          label: dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          label: dObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
           sales: 0,
           ordersCount: 0,
           cash: 0,
+          cheque: 0,
           credit: 0
         };
         dailyMap.set(dateKey, dayItem);
       }
       dayItem.sales += order.netTotal;
       dayItem.ordersCount += 1;
-      if (order.paymentMethod === 'CASH') dayItem.cash += order.netTotal;
-      else dayItem.credit += order.netTotal;
+      dayItem.cash += split.cash;
+      dayItem.cheque += split.cheque;
+      dayItem.credit += split.credit;
 
       // Product sales
       for (const it of order.items) {

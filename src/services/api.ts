@@ -50,7 +50,8 @@ import {
 
 import { Capacitor } from '@capacitor/core';
 
-export const DEFAULT_MOBILE_SERVER_URL = 'http://192.168.201.15:4812';
+// The phone apps connect to the online server unless someone picks another one under "Server settings"
+export const DEFAULT_MOBILE_SERVER_URL = 'https://suriya-sri-advanced-production.up.railway.app';
 
 export function getCustomServerUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -790,6 +791,7 @@ export interface DistributorPerformanceData {
     sales: number;
     ordersCount: number;
     cash: number;
+    cheque?: number;
     credit: number;
   }>;
   routes: Array<{

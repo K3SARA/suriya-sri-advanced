@@ -3,6 +3,7 @@ import { X, Check, MapPin, Crosshair } from 'lucide-react';
 import { Customer, Route } from '../types';
 import { CustomerService, RouteService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
+import { storedUserRole } from '../utils/access';
 
 interface CustomerModalProps {
   customer: Customer | null;
@@ -20,6 +21,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   defaultRouteId
 }) => {
   const { currencyConfig } = useCurrency();
+  // Sales reps only enter the shop's details; prices, discounts and credit limits are set by the office
+  const isRep = storedUserRole() === 'REP';
   const [routes, setRoutes] = useState<Route[]>([]);
   const [formData, setFormData] = useState({
     name: '',
@@ -161,11 +164,11 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 sm:px-7 py-4 sm:py-5 border-b border-slate-100 flex items-center justify-between shrink-0">
           <h3 className="text-base sm:text-lg font-semibold text-slate-900">
-            {customer ? 'Edit Client Profile' : 'Register New Retail Client'}
+            {customer ? 'Edit Shop' : 'Add New Shop'}
           </h3>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
+            className="p-1.5 text-slate-500 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -180,7 +183,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 sm:p-7 space-y-3.5 sm:space-y-4 overflow-y-auto">
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-black block mb-1">
-              Client / Store Name *
+              Shop Name *
             </label>
             <input
               type="text"
@@ -195,7 +198,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-black block mb-1">
-                Company / Business Entity
+                Business Name (optional)
               </label>
               <input
                 type="text"
@@ -222,7 +225,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
 
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-black block mb-1">
-              Delivery Address / Retail Outlet Location *
+              Address *
             </label>
             <input
               type="text"
@@ -249,7 +252,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             </div>
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-black block mb-1">
-                Assigned Route (Lorry)
+                Route
               </label>
               <select
                 value={formData.routeId}
@@ -271,20 +274,27 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-black flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                Store GPS Location
+                Shop Location
               </label>
 
               <button
                 type="button"
                 onClick={handleGetCurrentLocation}
                 disabled={locating}
-                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs hover:bg-blue-50 transition flex items-center gap-1"
+                className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs hover:bg-blue-50 transition flex items-center gap-1"
               >
                 <Crosshair className={`w-3 h-3 ${locating ? 'animate-spin text-blue-600' : ''}`} />
-                {locating ? 'Acquiring GPS...' : 'Use My Current GPS'}
+                {locating ? 'Finding location...' : 'Use my location'}
               </button>
             </div>
 
+            {isRep ? (
+              <p className={`text-xs font-semibold ${formData.latitude && formData.longitude ? 'text-emerald-700' : 'text-slate-500'}`}>
+                {formData.latitude && formData.longitude
+                  ? '✓ Shop location saved'
+                  : 'Stand at the shop and tap "Use my location".'}
+              </p>
+            ) : (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <input
@@ -305,8 +315,10 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                 />
               </div>
             </div>
+            )}
           </div>
 
+          {!isRep && (
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-black block mb-1">
@@ -352,6 +364,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
               />
             </div>
           </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <button
@@ -366,7 +379,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
               disabled={loading}
               className="px-6 py-2.5 bg-[#0071E3] hover:bg-blue-600 text-white rounded-xl text-sm font-semibold shadow-sm transition flex items-center gap-1.5"
             >
-              <Check className="w-4 h-4" /> {loading ? 'Saving...' : 'Save Client'}
+              <Check className="w-4 h-4" /> {loading ? 'Saving...' : 'Save Shop'}
             </button>
           </div>
         </form>

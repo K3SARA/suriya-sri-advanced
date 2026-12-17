@@ -62,8 +62,9 @@ export default {
           'Arial',
           'sans-serif'
         ],
+        // "font-mono" shows numbers in the normal font with even-width digits (see index.css)
         mono: [
-          '"JetBrains Mono"',
+          '"Plus Jakarta Sans"',
           'ui-monospace',
           'SFMono-Regular',
           'Menlo',

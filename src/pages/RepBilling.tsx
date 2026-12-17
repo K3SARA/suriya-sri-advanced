@@ -165,7 +165,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [itemSearch, setItemSearch] = useState<string>('');
 
   // Step 5: Checkout
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CREDIT' | 'PARTIAL' | 'CHEQUE'>('CREDIT');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CREDIT' | 'PARTIAL' | 'CHEQUE'>('CASH');
   const [partialCashAmount, setPartialCashAmount] = useState<string>('');
   const [chequeNumber, setChequeNumber] = useState<string>('');
   const [bankName, setBankName] = useState<string>('');
@@ -1236,7 +1236,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         <body>
           <h2>Suriya Sri Holdings - Lorry Stock Available to Bill</h2>
           <p>Vehicle: <strong>${selectedLorry?.vehicleNumber || 'Lorry'}</strong> | Driver: <strong>${selectedLorry?.driverName || 'Driver'}</strong></p>
-          <p>Date: ${new Date().toLocaleString('en-GB')}</p>
+          <p>Date: ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</p>
           <table>
             <thead>
               <tr>
@@ -1498,6 +1498,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     });
     return Array.from(brands).sort();
   }, [lorryProducts]);
+
+  // Only one brand on the lorry: skip the brand screen and go straight to the items
+  useEffect(() => {
+    if (currentStep === 3 && availableBrands.length === 1) {
+      setSelectedBrand(availableBrands[0]);
+      setItemSearch('');
+      setCurrentStep(4);
+    }
+  }, [currentStep, availableBrands]);
 
   // Brand products (only lorry-loaded)
   const brandProducts = useMemo(() => {
@@ -2148,6 +2157,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       return;
     }
 
+    if (paymentMethod === 'CREDIT' && !window.confirm(`Save this as a CREDIT bill?\n\n${selectedCustomer?.name || 'The shop'} will owe ${formatMoney(finalTotal)} and pay later.\n\nTap Cancel if the shop paid in cash.`)) {
+      return;
+    }
+
     if (paymentMethod === 'CHEQUE') {
       if (!chequeNumber.trim()) {
         setErrorMessage('Please enter the Cheque Number.');
@@ -2400,6 +2413,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
   const handleStartNewBill = () => {
     setCart([]);
+    setPaymentMethod('CASH');
     setBottleState({ returnedGood: 0, damaged: 0, missing: 0, chargeMissing: false });
     setSelectedCustomerId('');
     setAdminOverridePasscode(null);
@@ -2435,11 +2449,14 @@ export const RepBilling: React.FC<RepBillingProps> = ({
     }
   };
 
-  const stepLabels = ['Customer', 'Cart', 'Brand', 'Items', 'Checkout'];
+  // Steps in the order the rep sees them (the brand step is skipped when the lorry carries one brand)
+  const stepNames: Record<number, string> = { 1: 'Choose Shop', 2: 'Cart', 3: 'Choose Brand', 4: 'Add Items', 5: 'Payment' };
+  const stepOrder = availableBrands.length > 1 ? [1, 3, 4, 2, 5] : [1, 4, 2, 5];
+  const stepPosition = Math.max(1, stepOrder.indexOf(currentStep) + 1);
 
   if (loading) {
     return (
-      <div className="flex-1 min-h-[80vh] flex items-center justify-center text-slate-400 text-xs">
+      <div className="flex-1 min-h-[80vh] flex items-center justify-center text-slate-500 text-xs">
         <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mr-2" />
         Loading...
       </div>
@@ -2485,7 +2502,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             )}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-[11px] font-medium tracking-wide mb-3">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-medium tracking-wide mb-3">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             <span>GPS Required</span>
           </div>
@@ -2505,7 +2522,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{gpsError}</span>
               </div>
-              <ol className="text-[11px] text-zinc-400 space-y-1 list-decimal list-inside pl-1">
+              <ol className="text-xs text-zinc-400 space-y-1 list-decimal list-inside pl-1">
                 <li>Turn ON Location in phone settings</li>
                 <li>Tap 🔒 in browser bar & allow location</li>
                 <li>Tap below to re-verify</li>
@@ -2532,7 +2549,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         </div>
 
         {/* Minimal Bottom Brand */}
-        <div className="text-center text-[11px] text-zinc-600">
+        <div className="text-center text-xs text-zinc-600">
           <span>Active shift telemetry &bull; Private & secure</span>
         </div>
       </div>
@@ -2557,7 +2574,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <button
                   type="button"
                   onClick={() => verifyAndEnableGps(true)}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer shrink-0 bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold border transition cursor-pointer shrink-0 bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
                   title="GPS broadcasting live to office map (Tap to refresh coordinates)"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -2565,7 +2582,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </button>
               )}
             </div>
-            <p className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
+            <p className="text-xs text-slate-500 font-medium truncate mt-0.5">
               <span className="font-semibold text-slate-700">{selectedLorry?.vehicleNumber || 'Route Lorry'}</span>
               {selectedLorry?.route && (
                 <span className="text-slate-500"> • {selectedLorry.route.name || selectedLorry.route.code}</span>
@@ -2582,7 +2599,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               type="button"
               onClick={handleSyncPending}
               disabled={isSyncing}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition shadow-2xs cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition shadow-2xs cursor-pointer"
               title={`${pendingBillsCount} offline item(s) waiting to sync`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -2592,7 +2609,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
           {!isOnline && (
             <div
-              className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900 text-amber-400 text-[11px] font-bold"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900 text-amber-400 text-xs font-bold"
               title="Working offline — bills & collections saved locally"
             >
               <WifiOff className="w-3.5 h-3.5" />
@@ -2605,7 +2622,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             disabled={!selectedCustomerId}
             onClick={() => setCurrentStep(2)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-2xs border ${!selectedCustomerId
-              ? 'bg-slate-100 text-slate-400 border-slate-200/60 opacity-60 cursor-not-allowed select-none'
+              ? 'bg-slate-100 text-slate-500 border-slate-200/60 opacity-60 cursor-not-allowed select-none'
               : cart.length > 0
                 ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20 active:scale-95 cursor-pointer'
                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200 active:scale-95 cursor-pointer'
@@ -2613,13 +2630,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             title={!selectedCustomerId ? 'Locked: Select a customer first' : 'View Cart'}
           >
             {!selectedCustomerId ? (
-              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             ) : (
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             )}
             <span>Cart</span>
             {selectedCustomerId && totalItemsCount > 0 && (
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${cart.length > 0 ? 'bg-white text-blue-700' : 'bg-slate-300 text-slate-800'
+              <span className={`px-1.5 py-0.2 rounded-full text-xs font-mono font-bold ${cart.length > 0 ? 'bg-white text-blue-700' : 'bg-slate-300 text-slate-800'
                 }`}>
                 {totalItemsCount}
               </span>
@@ -2652,22 +2669,41 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
       {/* 2. MINIMAL SLIM PROGRESS BAR (24px) */}
       <div className="bg-white border-b border-slate-200/60 px-4 py-2">
-        <div className="max-w-2xl mx-auto flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
+        <div className="max-w-2xl mx-auto flex items-center justify-between text-xs font-bold text-slate-600 mb-1">
           <span className="text-blue-600 uppercase tracking-wider">
-            {stepLabels[currentStep - 1]}
+            {stepNames[currentStep]}
           </span>
-          <span className="font-mono text-slate-400">Step {currentStep} / 5</span>
+          <span className="text-slate-500">Step {stepPosition} of {stepOrder.length}</span>
         </div>
         <div className="max-w-2xl mx-auto w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
           <div
             className="bg-blue-600 h-full rounded-full transition-all duration-300"
-            style={{ width: `${(currentStep / 5) * 100}%` }}
+            style={{ width: `${(stepPosition / stepOrder.length) * 100}%` }}
           />
         </div>
       </div>
 
-      {/* 2b. REP SHIFT ATTENDANCE BAR (ULTRA CLEAN, MINIMAL & FUNCTIONAL) */}
-      {attendanceStatus && (
+      {/* Which shop is being billed: always visible after choosing it */}
+      {currentStep > 1 && currentStep < 5 && selectedCustomer && (
+        <div className="bg-blue-50 border-b border-blue-100 px-4 py-2">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-baseline gap-2">
+              <span className="text-xs font-semibold text-blue-700 shrink-0">Billing</span>
+              <span className="text-sm font-bold text-slate-900 truncate">{selectedCustomer.name}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(1)}
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-bold text-blue-700 active:scale-95"
+            >
+              Change shop
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2b. REP SHIFT ATTENDANCE BAR (only on the shop list, to keep billing screens clear) */}
+      {attendanceStatus && currentStep === 1 && (
         <div className="bg-slate-50 border-b border-slate-200/70 px-3.5 sm:px-4 py-1.5 transition">
           <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
             {!attendanceStatus.isCheckedIn ? (
@@ -2678,10 +2714,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[11px] font-bold text-slate-800">Ready for route shift?</span>
-                      <span className="text-[10px] text-slate-500 hidden sm:inline">&bull; Crew: Rep &amp; {attendanceStatus.driverEmployee?.fullName || selectedLorry?.driverName || 'Driver'}</span>
+                      <span className="text-xs font-bold text-slate-800">Start your day</span>
+                      <span className="text-xs text-slate-500 hidden sm:inline">&bull; Crew: Rep &amp; {attendanceStatus.driverEmployee?.fullName || selectedLorry?.driverName || 'Driver'}</span>
                     </div>
-                    <span className="text-[9.5px] text-emerald-700 block leading-tight">Auto-marks Rep &amp; Driver attendance on shift start or 1st bill</span>
+                    <span className="text-xs text-emerald-700 block leading-tight">Marks you and the driver present (also done by your first bill)</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -2689,10 +2725,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     type="button"
                     onClick={handleCheckIn}
                     disabled={checkingInOut}
-                    className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[11px] font-bold shadow-2xs transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold shadow-2xs transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     {checkingInOut ? <RefreshCw className="w-3 h-3 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
-                    <span>Check In Crew</span>
+                    <span>Start Day</span>
                   </button>
                 </div>
               </>
@@ -2700,18 +2736,18 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <>
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-700 truncate">
-                    <span className="font-bold text-slate-900">Shift Active</span>
-                    <span className="text-slate-400">&bull;</span>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-700 truncate">
+                    <span className="font-bold text-slate-900">Day started</span>
+                    <span className="text-slate-500">&bull;</span>
                     <span>In at <strong className="text-slate-900 font-semibold">{attendanceStatus.checkInTime}</strong></span>
                     {attendanceStatus.dutyHours > 0 && (
                       <>
-                        <span className="text-slate-400">&bull;</span>
+                        <span className="text-slate-500">&bull;</span>
                         <span className="font-mono text-blue-600 font-bold">{attendanceStatus.dutyHours.toFixed(1)}h</span>
                       </>
                     )}
-                    <span className="text-slate-400 hidden sm:inline">&bull;</span>
-                    <span className="text-slate-500 hidden sm:inline text-[10px]">
+                    <span className="text-slate-500 hidden sm:inline">&bull;</span>
+                    <span className="text-slate-500 hidden sm:inline text-xs">
                       Crew: Rep &amp; {attendanceStatus.driverEmployee?.fullName || selectedLorry?.driverName || 'Driver'}
                     </span>
                   </div>
@@ -2721,11 +2757,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     type="button"
                     onClick={handleCheckOut}
                     disabled={checkingInOut}
-                    className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-200 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-200 text-xs font-bold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     title="Conclude route shift & calculate overtime hours"
                   >
                     {checkingInOut ? <RefreshCw className="w-3 h-3 animate-spin text-rose-600" /> : <LogOut className="w-3 h-3 text-rose-600" />}
-                    <span>Check Out</span>
+                    <span>End Day</span>
                   </button>
                 </div>
               </>
@@ -2733,8 +2769,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <>
                 <div className="flex items-center gap-2 min-w-0">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <div className="text-[11px] text-slate-600 truncate">
-                    <span className="font-bold text-slate-800">Shift Concluded:</span> {attendanceStatus.checkInTime} – {attendanceStatus.checkOutTime}
+                  <div className="text-xs text-slate-600 truncate">
+                    <span className="font-bold text-slate-800">Day ended:</span> {attendanceStatus.checkInTime} – {attendanceStatus.checkOutTime}
                     <span className="font-mono text-slate-500 ml-1 font-semibold">({attendanceStatus.dutyHours.toFixed(1)}h{attendanceStatus.otHours > 0 ? ` • ${attendanceStatus.otHours.toFixed(1)}h OT` : ''})</span>
                   </div>
                 </div>
@@ -2774,8 +2810,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <Target className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <span className="font-bold text-slate-900 block text-[11px]">Monthly Goal</span>
-                    <span className="text-[10px] text-slate-500 font-medium">Daily: {formatMoney(user.dailyTarget || 0)}</span>
+                    <span className="font-bold text-slate-900 block text-xs">Monthly Goal</span>
+                    <span className="text-xs text-slate-500 font-medium">Daily: {formatMoney(user.dailyTarget || 0)}</span>
                   </div>
                 </div>
                 <div className="text-right">
@@ -2783,7 +2819,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     {formatMoney(user.monthlyTarget)}
                   </span>
                   {user.targetNewClients ? (
-                    <span className="block text-[9px] text-slate-400 font-medium mt-0.5">Target: {user.targetNewClients} new shops</span>
+                    <span className="block text-xs text-slate-500 font-medium mt-0.5">Target: {user.targetNewClients} new shops</span>
                   ) : null}
                 </div>
               </div>
@@ -2813,7 +2849,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-slate-900 text-white rounded-2xl p-2.5 px-3.5 shadow-md border border-blue-400/30 flex items-center justify-between gap-2.5 transition-all duration-200">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[9.5px] font-bold tracking-wider uppercase border border-white/20">
+                      <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wider uppercase border border-white/20">
                         <Sparkles className="w-2.5 h-2.5 text-amber-300" />
                         <span>Next #{routeOptimization.nextStop.sequence}</span>
                       </div>
@@ -2834,7 +2870,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <span className="font-bold text-xs text-white truncate mr-1.5">
                         {routeOptimization.nextStop.customer.name}
                       </span>
-                      <span className="text-[10px] text-blue-200 font-mono">
+                      <span className="text-xs text-blue-200 font-mono">
                         (~{routeOptimization.nextStop.estimatedDriveTimeMinutes}m • {routeOptimization.nextStop.distanceFromPrevKm}km)
                       </span>
                     </div>
@@ -2884,7 +2920,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   {/* Header Badge with Three Dots Minimize Button */}
                   <div className="flex items-center justify-between gap-2 mb-2.5">
                     <div className="flex items-center gap-1.5">
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-bold tracking-wider uppercase border border-white/20">
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold tracking-wider uppercase border border-white/20">
                         <Sparkles className="w-3 h-3 text-amber-300" />
                         <span>Next Stop • #{routeOptimization.nextStop.sequence}</span>
                       </div>
@@ -2902,7 +2938,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold bg-black/30 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
+                      <div className="flex items-center gap-1.5 text-xs font-bold bg-black/30 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
                         <Clock className="w-3 h-3 text-blue-200" />
                         <span>~{routeOptimization.nextStop.estimatedDriveTimeMinutes}m</span>
                         <span className="text-white/60">•</span>
@@ -2947,7 +2983,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <span>📍 Within 50m Geofence (Verified Stop)</span>
                       </div>
                     ) : (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 text-blue-100 text-[11px] font-medium">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 text-blue-100 text-xs font-medium">
                         <Compass className="w-3 h-3 text-blue-300" />
                         <span>
                           {routeOptimization.nextStop.distanceFromCurrentKm < 900
@@ -3004,7 +3040,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {routeOptimization.savedDistanceKm > 0 && (
-                      <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-700/60 px-2 py-0.5 rounded-lg shrink-0">
+                      <span className="text-xs font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-700/60 px-2 py-0.5 rounded-lg shrink-0">
                         Saved {routeOptimization.savedDistanceKm} km ({routeOptimization.savedPercentage}% Fuel)
                       </span>
                     )}
@@ -3013,7 +3049,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <button
                       type="button"
                       onClick={handleDismissRouteStrip}
-                      className="w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-400 hover:text-white flex items-center justify-center transition border border-slate-700 shadow-2xs cursor-pointer shrink-0"
+                      className="w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-500 hover:text-white flex items-center justify-center transition border border-slate-700 shadow-2xs cursor-pointer shrink-0"
                       title="Remove Route overview card (will only appear after sign-in)"
                       aria-label="Remove Route overview card"
                     >
@@ -3067,7 +3103,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* Search Input & Quick (+) Add Customer Button */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
+                <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-500" />
                 <input
                   type="text"
                   value={customerSearch}
@@ -3079,7 +3115,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => setCustomerSearch('')}
-                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 text-xs font-bold w-4 h-4 flex items-center justify-center cursor-pointer"
+                    className="absolute right-2.5 top-2.5 text-slate-500 hover:text-slate-600 text-xs font-bold w-4 h-4 flex items-center justify-center cursor-pointer"
                   >
                     ✕
                   </button>
@@ -3105,7 +3141,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
                 <div>
                   <p className="text-xs font-bold text-slate-800">No stores found</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {customerSearch ? `No store matches "${customerSearch}"` : 'Your store list is empty'}
                   </p>
                 </div>
@@ -3168,33 +3204,33 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             <CreditRiskBadge creditRisk={customer.creditRisk} compact />
                           </div>
                           {isNext && (
-                            <span className="shrink-0 text-[9px] font-bold text-indigo-700 bg-indigo-200/80 px-1.5 py-0.2 rounded-md">
+                            <span className="shrink-0 text-xs font-bold text-indigo-700 bg-indigo-200/80 px-1.5 py-0.2 rounded-md">
                               Next
                             </span>
                           )}
                           {stop.isWithinGeofence && (
-                            <span className="shrink-0 text-[9px] font-bold text-emerald-700 bg-emerald-100/90 px-1.5 py-0.2 rounded-md animate-pulse">
+                            <span className="shrink-0 text-xs font-bold text-emerald-700 bg-emerald-100/90 px-1.5 py-0.2 rounded-md animate-pulse">
                               📍 Here
                             </span>
                           )}
                         </div>
 
                         {/* Subtitle Line: Code • City/Address • Distance + Due Balance */}
-                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-600 font-medium">
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600 font-medium">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {customer.code && (
                               <>
-                                <span className="font-mono text-slate-500 text-[10px] shrink-0">
+                                <span className="font-mono text-slate-500 text-xs shrink-0">
                                   {customer.code}
                                 </span>
-                                <span className="text-slate-400 shrink-0">•</span>
+                                <span className="text-slate-500 shrink-0">•</span>
                               </>
                             )}
                             <span className="text-slate-700 font-semibold">{customer.city || customer.deliveryAddress || customer.phone || 'Angoda'}</span>
                             {stop.distanceFromCurrentKm != null && stop.distanceFromCurrentKm < 900 && (
                               <>
-                                <span className="text-slate-400 shrink-0">•</span>
-                                <span className="font-mono text-slate-600 text-[10.5px] shrink-0 font-medium">
+                                <span className="text-slate-500 shrink-0">•</span>
+                                <span className="font-mono text-slate-600 text-xs shrink-0 font-medium">
                                   {stop.distanceFromCurrentKm >= 1
                                     ? `${stop.distanceFromCurrentKm.toFixed(1)} km`
                                     : `${Math.round(stop.distanceFromCurrentKm * 1000)}m`}
@@ -3205,12 +3241,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                           {/* Due balance pill on subtitle row */}
                           {hasDue ? (
-                            <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200/90 px-2 py-0.5 rounded-lg font-mono shrink-0 shadow-2xs">
+                            <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200/90 px-2 py-0.5 rounded-lg font-mono shrink-0 shadow-2xs">
                               Due: {formatMoney(balance)}
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg shrink-0 shadow-2xs">
-                              Clear
+                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg shrink-0 shadow-2xs">
+                              No dues
                             </span>
                           )}
                         </div>
@@ -3231,7 +3267,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         )}
 
                         <div
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition shadow-2xs ${isSelected
+                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold transition shadow-2xs ${isSelected
                             ? 'bg-blue-600 text-white'
                             : 'border-2 border-slate-300 bg-white'
                             }`}
@@ -3270,26 +3306,26 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         </div>
 
                         {/* Subtitle Line: Code • City/Address + Due Balance */}
-                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-600 font-medium">
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600 font-medium">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {customer.code && (
                               <>
-                                <span className="font-mono text-slate-500 text-[10px] shrink-0">
+                                <span className="font-mono text-slate-500 text-xs shrink-0">
                                   {customer.code}
                                 </span>
-                                <span className="text-slate-400 shrink-0">•</span>
+                                <span className="text-slate-500 shrink-0">•</span>
                               </>
                             )}
                             <span className="text-slate-700 font-semibold">{customer.city || customer.deliveryAddress || customer.phone || 'No phone'}</span>
                           </div>
 
                           {hasDue ? (
-                            <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200/90 px-2 py-0.5 rounded-lg font-mono shrink-0 shadow-2xs">
+                            <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200/90 px-2 py-0.5 rounded-lg font-mono shrink-0 shadow-2xs">
                               Due: {formatMoney(balance)}
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg shrink-0 shadow-2xs">
-                              Clear
+                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg shrink-0 shadow-2xs">
+                              No dues
                             </span>
                           )}
                         </div>
@@ -3309,7 +3345,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         )}
 
                         <div
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition shadow-2xs ${isSelected
+                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold transition shadow-2xs ${isSelected
                             ? 'bg-blue-600 text-white'
                             : 'border-2 border-slate-300 bg-white'
                             }`}
@@ -3326,6 +3362,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* Selected Customer Floating Card (Fits cleanly to screen, non-sticky) */}
             {selectedCustomer && (
               <div className="shrink-0 max-h-[44dvh] overflow-y-auto p-3 bg-slate-200/95 border border-slate-300 rounded-2xl space-y-2.5 shadow-md animate-in fade-in">
+                <div className="flex items-baseline justify-between gap-2 px-0.5">
+                  <span className="text-sm font-bold text-slate-900 truncate">{selectedCustomer.name}</span>
+                  {(selectedCustomer.outstandingBalance || 0) > 0 && (
+                    <span className="text-xs font-bold text-rose-700 shrink-0">Owes {formatMoney(selectedCustomer.outstandingBalance || 0)}</span>
+                  )}
+                </div>
                 {/* Method Switcher */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -3349,7 +3391,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   >
                     <span>Bill-to-Bill</span>
                     {customerUnpaidBills.length > 0 && (
-                      <span className="px-1.5 py-0.2 bg-white/20 text-[10px] rounded-full">
+                      <span className="px-1.5 py-0.2 bg-white/20 text-xs rounded-full">
                         {customerUnpaidBills.length}
                       </span>
                     )}
@@ -3388,7 +3430,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowDirectCollectionModal(true)}
-                    className="py-2 px-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 text-emerald-800 text-[11px] font-bold flex items-center justify-center gap-1 border border-emerald-200/80 transition cursor-pointer"
+                    className="py-2 px-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1 border border-emerald-200/80 transition cursor-pointer"
                   >
                     <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span className="truncate">Collect</span>
@@ -3396,7 +3438,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowDirectReturnsModal(true)}
-                    className="py-2 px-1.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 active:scale-95 text-amber-800 text-[11px] font-bold flex items-center justify-center gap-1 border border-amber-200/80 transition cursor-pointer"
+                    className="py-2 px-1.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 active:scale-95 text-amber-800 text-xs font-bold flex items-center justify-center gap-1 border border-amber-200/80 transition cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                     <span className="truncate">Return</span>
@@ -3404,7 +3446,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenPreOrderModal}
-                    className="py-2 px-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100/80 active:scale-95 text-indigo-800 text-[11px] font-bold flex items-center justify-center gap-1 border border-indigo-200/80 transition cursor-pointer"
+                    className="py-2 px-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100/80 active:scale-95 text-indigo-800 text-xs font-bold flex items-center justify-center gap-1 border border-indigo-200/80 transition cursor-pointer"
                     title="Take a stock-checked pre-order for next-day lorry delivery"
                   >
                     <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -3422,7 +3464,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           Pending Pre-Orders ({customerPreOrders.length})
                         </span>
                       </div>
-                      <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-full">
+                      <span className="text-xs font-semibold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-full">
                         Advance Bookings
                       </span>
                     </div>
@@ -3430,9 +3472,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div className="space-y-1.5">
                       {customerPreOrders.map(po => (
                         <div key={po.id} className="bg-white p-2.5 rounded-xl border border-indigo-100/90 shadow-2xs space-y-1">
-                          <div className="flex items-center justify-between text-[10.5px] text-slate-500 font-mono">
+                          <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
                             <span className="font-bold text-slate-800">{po.preOrderNumber}</span>
-                            <span>{new Date(po.createdAt).toLocaleDateString()}</span>
+                            <span>{new Date(po.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
                           <div className="divide-y divide-slate-100">
                             {po.items.map(item => {
@@ -3447,16 +3489,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                     <span className="font-semibold text-slate-800 block truncate text-xs">
                                       {item.product?.name}
                                     </span>
-                                    <div className="flex items-center gap-2 text-[10px] mt-0.5">
-                                      <span className="text-slate-500 font-mono">Ordered: {item.quantity} u</span>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs mt-0.5">
+                                      <span className="text-slate-500 font-mono whitespace-nowrap">Wants {item.quantity}</span>
                                       <span>•</span>
                                       {inStock ? (
-                                        <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/60">
-                                          On Lorry: {lorryStock} u
+                                        <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/60 whitespace-nowrap">
+                                          {lorryStock} on lorry
                                         </span>
                                       ) : (
-                                        <span className="text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded font-medium">
-                                          0 on Lorry (Out of Stock)
+                                        <span className="text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded font-medium">
+                                          None on lorry
                                         </span>
                                       )}
                                     </div>
@@ -3467,13 +3509,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleAddPreOrderToCart(po.id, item)}
-                                        className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition active:scale-95 cursor-pointer flex items-center gap-1"
+                                        className="px-2.5 py-1 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition active:scale-95 cursor-pointer flex items-center gap-1"
                                       >
                                         <Plus className="w-3 h-3" /> Add to Cart
                                       </button>
                                     )}
                                     {alreadyInCart && (
-                                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+                                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
                                         ✓ In Cart
                                       </span>
                                     )}
@@ -3494,7 +3536,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   onClick={() => setCurrentStep(cart.length > 0 ? 2 : 3)}
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
                 >
-                  <span>{cart.length > 0 ? 'Go to Cart' : 'Select Brand & Products'}</span>
+                  <span>{cart.length > 0 ? 'Go to Cart' : 'Add Items'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -3574,34 +3616,34 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <h4 className="text-xs font-bold text-slate-900 truncate">{item.name}</h4>
                             {isPureFree && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase tracking-wider">
+                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-bold uppercase tracking-wider">
                                 Free Promo Gift
                               </span>
                             )}
                             {item.isTierPrice && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200/80">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200/80">
                                 <Zap className="w-2.5 h-2.5 text-emerald-600" />
                                 <span>Tier Price: {formatMoney(item.unitPrice)}/unit{item.activeTierMinQty ? ` (≥${item.activeTierMinQty})` : ''}</span>
                               </span>
                             )}
                             {item.isManualPrice && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200/80">
                                 Custom Price
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <p className="text-xs text-slate-500 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
                             <span className={`font-semibold ${item.isTierPrice ? 'text-emerald-700 font-bold' : 'text-slate-700'}`}>
                               {formatMoney(item.unitPrice)}
                             </span>
                             <span>/ {item.unit}</span>
                             {item.isTierPrice && item.originalUnitPrice > item.unitPrice && (
-                              <span className="text-[10px] text-slate-400 line-through">
+                              <span className="text-xs text-slate-500 line-through">
                                 {formatMoney(item.originalUnitPrice)}
                               </span>
                             )}
                             {totalPhysicalStock !== undefined && (
-                              <span className="text-slate-400 inline-flex items-center gap-1">
+                              <span className="text-slate-500 inline-flex items-center gap-1">
                                 <span>• Lorry Stock: {totalPhysicalStock}</span>
                                 <span className={`font-semibold ${remainingStock === 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
                                   ({remainingStock} left)
@@ -3614,15 +3656,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
                             <span className="font-mono font-bold text-xs text-slate-900 block">
-                              {item.quantity > 0 ? formatMoney(lineTotal) : 'Rs. 0.00'}
+                              {item.quantity > 0 ? formatMoney(lineTotal) : 'Rs. 0'}
                             </span>
                             {itemDiscount > 0 && (
-                              <span className="text-[10px] font-mono text-amber-600 line-through block">
+                              <span className="text-xs font-mono text-amber-600 line-through block">
                                 {formatMoney(itemGross)}
                               </span>
                             )}
                             {item.freeQuantity > 0 && (
-                              <span className="text-[10px] font-semibold text-emerald-600 block">
+                              <span className="text-xs font-semibold text-emerald-600 block">
                                 +{item.freeQuantity} Free
                               </span>
                             )}
@@ -3642,12 +3684,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 bg-slate-50/70 -mx-3 -mb-3 px-3 py-2 rounded-b-2xl flex-wrap">
                         {/* Left: Billed Quantity */}
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Billed:</span>
+                          <span className="text-xs font-bold text-slate-600">Qty</span>
                           <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shadow-2xs">
                             <button
                               type="button"
                               onClick={() => updateCartQty(item.productId, -1)}
-                              className="w-6 h-6 bg-slate-50 hover:bg-slate-100 rounded flex items-center justify-center font-bold text-slate-700 text-xs active:scale-95 transition cursor-pointer"
+                              className="w-10 h-10 bg-slate-50 hover:bg-slate-100 rounded-md flex items-center justify-center font-bold text-slate-700 text-lg active:scale-95 transition cursor-pointer"
                               title="Decrease billed quantity"
                             >
                               -
@@ -3662,13 +3704,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                 setCartItemQty(item.productId, isNaN(val) ? 0 : Math.min(maxBilledAllowed, Math.max(0, val)));
                               }}
                               onFocus={(e) => e.target.select()}
-                              className="w-10 h-6 bg-transparent text-center font-mono font-bold text-xs text-slate-900 focus:outline-none focus:bg-blue-50/50 rounded [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              className="w-12 h-10 bg-transparent text-center font-bold text-base text-slate-900 focus:outline-none focus:bg-blue-50/50 rounded [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             />
                             <button
                               type="button"
                               disabled={item.quantity >= maxBilledAllowed || remainingStock <= 0}
                               onClick={() => updateCartQty(item.productId, 1)}
-                              className={`w-6 h-6 rounded flex items-center justify-center font-bold text-xs transition ${
+                              className={`w-10 h-10 rounded-md flex items-center justify-center font-bold text-lg transition ${
                                 item.quantity >= maxBilledAllowed || remainingStock <= 0
                                   ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
                                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 active:scale-95 cursor-pointer'
@@ -3725,7 +3767,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                 type="button"
                                 disabled={maxFreeAllowed <= 0 || remainingStock <= 0}
                                 onClick={() => updateCartFreeQty(item.productId, 1)}
-                                className={`px-2 py-1 rounded-lg border font-bold text-[10px] flex items-center gap-1 transition shadow-2xs ${
+                                className={`px-2 py-1 rounded-lg border font-bold text-xs flex items-center gap-1 transition shadow-2xs ${
                                   maxFreeAllowed <= 0 || remainingStock <= 0
                                     ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed opacity-60'
                                     : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700 active:scale-95 cursor-pointer'
@@ -3743,7 +3785,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             <button
                               type="button"
                               onClick={() => toggleItemDiscountOpen(item.productId)}
-                              className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-600 hover:text-amber-700 font-bold text-[10px] flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-2xs"
+                              className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-600 hover:text-amber-700 font-bold text-xs flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-2xs"
                               title="Add item-wise discount"
                             >
                               <Tag className="w-2.5 h-2.5 text-amber-600" />
@@ -3758,10 +3800,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed border-slate-200 mt-2">
                           <div className="flex items-center gap-1.5">
                             <Tag className="w-3 h-3 text-amber-600" />
-                            <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider">Item Disc:</span>
+                            <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">Item Disc:</span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <div className="inline-flex rounded-lg bg-slate-100 border border-slate-200 p-0.5 text-[10px] font-bold">
+                            <div className="inline-flex rounded-lg bg-slate-100 border border-slate-200 p-0.5 text-xs font-bold">
                               <button
                                 type="button"
                                 onClick={() => setCartItemDiscountType(item.productId, '%')}
@@ -3788,7 +3830,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               className="w-14 h-6 bg-white border border-slate-200 rounded-lg text-center font-mono font-bold text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             />
                             {itemDiscount > 0 && (
-                              <span className="text-[10px] font-mono font-bold text-amber-700">
+                              <span className="text-xs font-mono font-bold text-amber-700">
                                 (-{formatMoney(itemDiscount)})
                               </span>
                             )}
@@ -3798,7 +3840,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                 clearCartItemDiscount(item.productId);
                                 setOpenItemDiscounts(prev => ({ ...prev, [item.productId]: false }));
                               }}
-                              className="w-5 h-5 flex items-center justify-center rounded-md hover:bg-slate-100 text-slate-400 hover:text-slate-600 text-xs transition cursor-pointer"
+                              className="w-5 h-5 flex items-center justify-center rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-600 text-xs transition cursor-pointer"
                               title="Clear / Close discount"
                             >
                               ✕
@@ -3816,7 +3858,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <span className="text-slate-700">Total ({totalItemsCount} billed)</span>
                       {totalFreeItemsCount > 0 && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        <span className="ml-2 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-bold">
                           +{totalFreeItemsCount} Free
                         </span>
                       )}
@@ -3824,7 +3866,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <span className="font-mono text-sm text-blue-600">{formatMoney(cartSubtotal - totalItemDiscounts)}</span>
                   </div>
                   {totalItemDiscounts > 0 && (
-                    <div className="flex items-center justify-between text-[11px] text-amber-700 font-semibold pt-1 border-t border-slate-200">
+                    <div className="flex items-center justify-between text-xs text-amber-700 font-semibold pt-1 border-t border-slate-200">
                       <span>Item Discounts Applied:</span>
                       <span className="font-mono">-{formatMoney(totalItemDiscounts)}</span>
                     </div>
@@ -3885,7 +3927,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       </div>
                       <div>
                         <h3 className="font-bold text-xs text-slate-900 truncate">{brand}</h3>
-                        <p className="text-[10px] text-slate-400 font-medium">{count} Items</p>
+                        <p className="text-xs text-slate-500 font-medium">{count} Items</p>
                       </div>
                     </button>
                   );
@@ -3924,10 +3966,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setCurrentStep(3)}
-                className="text-xs font-bold text-blue-600 flex items-center gap-1 shrink-0"
+                onClick={() => setCurrentStep(availableBrands.length > 1 ? 3 : (cart.length > 0 ? 2 : 1))}
+                className="text-sm font-bold text-blue-600 flex items-center gap-1 shrink-0 py-1"
               >
-                ← Brands
+                {availableBrands.length > 1 ? '← Brands' : '← Back'}
               </button>
               <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg truncate">
                 {selectedBrand}
@@ -3936,7 +3978,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
                 <input
                   type="text"
                   value={itemSearch}
@@ -3980,7 +4022,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <h4 className="text-xs font-bold text-slate-900 truncate">{product.name}</h4>
-                      <p className="text-[11px] text-slate-500 font-mono">
+                      <p className="text-xs text-slate-500 font-mono">
                         <span className="font-bold text-blue-600">{formatMoney(product.unitPrice)}</span>
                         <span className="ml-1 text-slate-500">
                           {totalPhysicalStock <= 0 ? (
@@ -4032,7 +4074,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               onClick={() => updateCartQty(product.id, 1)}
                               className={`w-7 h-7 rounded flex items-center justify-center font-bold text-xs shadow-2xs transition ${
                                 inCartBilled >= maxBilledAllowed || remainingStock <= 0
-                                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                                   : 'bg-blue-600 text-white hover:bg-blue-700 active:scale-95 cursor-pointer'
                               }`}
                               title={inCartBilled >= maxBilledAllowed || remainingStock <= 0 ? 'No more physical stock on lorry' : 'Increase quantity'}
@@ -4046,9 +4088,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               type="button"
                               disabled={inCartFree >= maxFreeAllowed || remainingStock <= 0}
                               onClick={() => updateCartFreeQty(product.id, 1)}
-                              className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition shadow-2xs flex items-center gap-0.5 ${
+                              className={`px-2 py-1.5 rounded-lg border text-xs font-bold transition shadow-2xs flex items-center gap-0.5 ${
                                 inCartFree >= maxFreeAllowed || remainingStock <= 0
-                                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                  ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
                                   : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 active:scale-95 cursor-pointer'
                               }`}
                               title={inCartFree >= maxFreeAllowed || remainingStock <= 0 ? 'No more physical stock on lorry' : 'Tap to increase free units (+1)'}
@@ -4061,7 +4103,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               type="button"
                               disabled={maxFreeAllowed <= 0 || remainingStock <= 0}
                               onClick={() => updateCartFreeQty(product.id, 1)}
-                              className={`px-2 py-1.5 rounded-lg border text-[10px] font-semibold transition flex items-center gap-0.5 ${
+                              className={`px-2 py-1.5 rounded-lg border text-xs font-semibold transition flex items-center gap-0.5 ${
                                 maxFreeAllowed <= 0 || remainingStock <= 0
                                   ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed opacity-60'
                                   : 'bg-slate-50 hover:bg-emerald-50 border-slate-200 hover:border-emerald-300 text-slate-500 hover:text-emerald-700 active:scale-95 cursor-pointer'
@@ -4081,7 +4123,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             onClick={() => addToCart(product, 1)}
                             className={`py-1 px-3 font-bold text-xs rounded-lg shadow-xs transition ${
                               totalPhysicalStock <= 0
-                                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                                 : 'bg-blue-600 text-white hover:bg-blue-700 active:scale-95 cursor-pointer'
                             }`}
                           >
@@ -4091,9 +4133,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             type="button"
                             disabled={totalPhysicalStock <= 0}
                             onClick={() => addFreeToCart(product, 1)}
-                            className={`py-1 px-2 border font-bold text-[11px] rounded-lg shadow-2xs transition ${
+                            className={`py-1 px-2 border font-bold text-xs rounded-lg shadow-2xs transition ${
                               totalPhysicalStock <= 0
-                                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
                                 : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 active:scale-95 cursor-pointer'
                             }`}
                             title={totalPhysicalStock <= 0 ? 'No stock on lorry' : 'Add as 100% Free Promo Gift'}
@@ -4112,10 +4154,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
               <button
                 type="button"
-                onClick={() => setCurrentStep(3)}
+                onClick={() => setCurrentStep(availableBrands.length > 1 ? 3 : (cart.length > 0 ? 2 : 1))}
                 className="py-2.5 px-3.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-700"
               >
-                ← Other Brands
+                {availableBrands.length > 1 ? '← Other Brands' : '← Back'}
               </button>
 
               <button
@@ -4137,45 +4179,24 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         {/* ======================================================== */}
         {currentStep === 5 && (
           <div className="space-y-3">
-            {/* Top Navigation & Cancel Header */}
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentStep(2)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer active:scale-95"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
-                <span>Back to Cart</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCancelCheckout}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold transition shadow-2xs cursor-pointer active:scale-95"
-              >
-                <X className="w-3.5 h-3.5 text-rose-600" />
-                <span>Cancel Bill</span>
-              </button>
-            </div>
-
             {/* Customer Pill */}
             <div className="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-between">
               <div>
-                <p className="text-[10px] text-slate-400 font-bold uppercase">Customer</p>
-                <h3 className="text-xs font-bold text-slate-900">{selectedCustomer?.name}</h3>
+                <p className="text-xs text-slate-500 font-semibold">Shop</p>
+                <h3 className="text-base font-bold text-slate-900">{selectedCustomer?.name}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
-                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] rounded-lg transition cursor-pointer"
+                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer"
               >
-                Change Customer
+                Change shop
               </button>
             </div>
 
             {/* Items Summary Table */}
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
-              <div className="text-[10px] font-bold text-slate-400 uppercase pb-1 border-b border-slate-100 flex justify-between">
+              <div className="text-xs font-bold text-slate-500 uppercase pb-1 border-b border-slate-100 flex justify-between">
                 <span>Items ({cart.length})</span>
                 <span>Price</span>
               </div>
@@ -4192,29 +4213,29 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         {item.name} × {item.quantity}
                       </span>
                       {item.freeQuantity > 0 && (
-                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold shrink-0">
                           +{item.freeQuantity} Free
                         </span>
                       )}
                       {itemDisc > 0 && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold shrink-0">
                           -{formatMoney(itemDisc)}
                         </span>
                       )}
                     </div>
                     <span className="font-mono font-bold text-slate-900 shrink-0">
-                      {item.quantity > 0 ? formatMoney(lineTot) : 'Rs. 0.00'}
+                      {item.quantity > 0 ? formatMoney(lineTot) : 'Rs. 0'}
                     </span>
                   </div>
                 );
               })}
               {totalFreeItemsCount > 0 && (
-                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-emerald-700 font-semibold">
+                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-xs text-emerald-700 font-semibold">
                   <span className="flex items-center gap-1">
                     <Gift className="w-3.5 h-3.5" />
                     <span>Total Free Promotional Items:</span>
                   </span>
-                  <span className="font-bold">+{totalFreeItemsCount} Units (Rs. 0.00)</span>
+                  <span className="font-bold">+{totalFreeItemsCount} Units (Rs. 0)</span>
                 </div>
               )}
             </div>
@@ -4231,7 +4252,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
             {/* Payment Method Selector */}
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase">Payment Method</label>
+              <label className="text-xs font-bold text-slate-600">How is the shop paying?</label>
               <div className="grid grid-cols-4 gap-1.5">
                 {(['CASH', 'CREDIT', 'PARTIAL', 'CHEQUE'] as const).map(m => (
                   <button
@@ -4246,41 +4267,46 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         setPartialCashAmount(Math.max(0, Math.round((finalTotal * 0.5) / 10) * 10).toString());
                       }
                     }}
-                    className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${paymentMethod === m
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    className={`py-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${paymentMethod === m
+                      ? (m === 'CREDIT' ? 'bg-amber-500 text-white shadow-xs' : 'bg-blue-600 text-white shadow-xs')
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                   >
-                    {m}
+                    {m === 'CASH' ? 'Cash' : m === 'CREDIT' ? 'Credit' : m === 'PARTIAL' ? 'Part Paid' : 'Cheque'}
                   </button>
                 ))}
               </div>
+              {paymentMethod === 'CREDIT' && (
+                <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  No money now: {selectedCustomer?.name || 'the shop'} will owe {formatMoney(finalTotal)}.
+                </p>
+              )}
             </div>
 
             {/* Partial Payment Configuration Card */}
             {paymentMethod === 'PARTIAL' && (
               <div className="p-3 bg-slate-50 border border-slate-200/90 rounded-2xl space-y-2.5 animate-fadeIn shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Coins className="w-3.5 h-3.5 text-amber-600" />
                     Partial Payment (Split Cash & Credit)
                   </span>
-                  <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-md border border-amber-200/60">
+                  <span className="text-xs font-bold text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-md border border-amber-200/60">
                     Split Pay
                   </span>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Cash Collected Now
                     </label>
-                    <span className="text-[10px] text-slate-400 font-mono">
+                    <span className="text-xs text-slate-500 font-mono">
                       Total: {formatMoney(finalTotal)}
                     </span>
                   </div>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rs.</span>
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">Rs.</span>
                     <input
                       type="number"
                       step="10"
@@ -4294,7 +4320,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <button
                       type="button"
                       onClick={() => setPartialCashAmount(finalTotal.toString())}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-blue-600 hover:text-blue-800 px-2 py-1 bg-blue-50 rounded-md cursor-pointer transition active:scale-95"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-blue-600 hover:text-blue-800 px-2 py-1 bg-blue-50 rounded-md cursor-pointer transition active:scale-95"
                     >
                       Full
                     </button>
@@ -4312,7 +4338,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         key={preset.label}
                         type="button"
                         onClick={() => setPartialCashAmount(preset.value > 0 ? preset.value.toString() : '')}
-                        className="py-1 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg text-[10px] font-bold text-slate-600 transition cursor-pointer text-center active:scale-95"
+                        className="py-1 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-600 transition cursor-pointer text-center active:scale-95"
                       >
                         {preset.label}
                       </button>
@@ -4323,13 +4349,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 {/* Live Minimal Split Summary */}
                 <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/70 text-xs">
                   <div className="p-2 bg-emerald-50/80 border border-emerald-200/80 rounded-xl">
-                    <span className="text-[9.5px] uppercase font-bold text-emerald-800 block leading-tight">Paid in Cash</span>
+                    <span className="text-xs uppercase font-bold text-emerald-800 block leading-tight">Paid in Cash</span>
                     <span className="font-mono font-bold text-xs text-emerald-700">
                       {formatMoney(Math.min(finalTotal, Math.max(0, parseFloat(partialCashAmount) || 0)))}
                     </span>
                   </div>
                   <div className="p-2 bg-amber-50/80 border border-amber-200/80 rounded-xl">
-                    <span className="text-[9.5px] uppercase font-bold text-amber-900 block leading-tight">Balance on Credit</span>
+                    <span className="text-xs uppercase font-bold text-amber-900 block leading-tight">Balance on Credit</span>
                     <span className="font-mono font-bold text-xs text-amber-800">
                       {formatMoney(Math.max(0, finalTotal - Math.min(finalTotal, Math.max(0, parseFloat(partialCashAmount) || 0))))}
                     </span>
@@ -4348,7 +4374,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <span className="font-bold text-emerald-900 block leading-tight">
                         Credit Stop Override Authorized
                       </span>
-                      <span className="text-[10px] text-emerald-700">
+                      <span className="text-xs text-emerald-700">
                         Authorized by {authorizedByName || 'Admin Master PIN'}
                       </span>
                     </div>
@@ -4359,7 +4385,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       setAdminOverridePasscode(null);
                       setAuthorizedByName(null);
                     }}
-                    className="text-[10px] text-emerald-800 hover:text-emerald-950 font-bold underline bg-white/60 px-2 py-1 rounded-md"
+                    className="text-xs text-emerald-800 hover:text-emerald-950 font-bold underline bg-white/60 px-2 py-1 rounded-md"
                   >
                     Revoke
                   </button>
@@ -4372,7 +4398,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <span className="font-bold text-rose-900 block leading-tight">
                         Hard Credit Stop Active
                       </span>
-                      <span className="text-[10px] text-rose-700 block truncate">
+                      <span className="text-xs text-rose-700 block truncate">
                         {selectedCustomer?.creditRisk?.blockReason || 'Customer has bills >30 days overdue. Admin PIN required.'}
                       </span>
                     </div>
@@ -4392,18 +4418,18 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {paymentMethod === 'CHEQUE' && (
               <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl space-y-2.5 animate-fadeIn shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
                     <CreditCard className="w-3.5 h-3.5 text-blue-600" />
                     Customer Cheque Details
                   </span>
-                  <span className="text-[10px] text-blue-600 font-semibold bg-white px-2 py-0.5 rounded-md border border-blue-200">
+                  <span className="text-xs text-blue-600 font-semibold bg-white px-2 py-0.5 rounded-md border border-blue-200">
                     Wired to Admin
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                    <label className="text-xs font-bold text-slate-500 block mb-1">
                       Cheque Number <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -4416,7 +4442,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                    <label className="text-xs font-bold text-slate-500 block mb-1">
                       Cheque Maturity Date <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -4429,7 +4455,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                  <label className="text-xs font-bold text-slate-500 block mb-1">
                     Bank Name <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -4446,7 +4472,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         key={b}
                         type="button"
                         onClick={() => setBankName(b)}
-                        className={`text-[10px] px-2 py-0.5 rounded-md font-medium transition cursor-pointer ${bankName === b
+                        className={`text-xs px-2 py-0.5 rounded-md font-medium transition cursor-pointer ${bankName === b
                           ? 'bg-blue-600 text-white font-bold'
                           : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                           }`}
@@ -4479,7 +4505,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
                   </label>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-amber-800 pt-1 border-t border-amber-200/60">
+                <div className="flex items-center justify-between text-xs text-amber-800 pt-1 border-t border-amber-200/60">
                   <span>{useReturnCredit ? 'Applying credit to this bill' : 'Credit deduction disabled'}</span>
                   <span className="font-mono font-bold">
                     {useReturnCredit ? `-${formatMoney(appliedReturnCredit)}` : formatMoney(availableReturnCredit)}
@@ -4494,14 +4520,14 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <div className="flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-amber-600" />
                   <span className="text-xs font-bold text-amber-900">Total Bill Discount</span>
-                  {selectedCustomer?.discountPercentage && selectedCustomer.discountPercentage > 0 && !billDiscountManual && (
-                    <span className="px-1.5 py-0.2 rounded bg-amber-200/80 text-amber-800 text-[9px] font-bold">
-                      Default {selectedCustomer.discountPercentage}%
+                  {(selectedCustomer?.discountPercentage ?? 0) > 0 && !billDiscountManual && (
+                    <span className="px-1.5 py-0.2 rounded bg-amber-200/80 text-amber-800 text-xs font-bold">
+                      Default {selectedCustomer?.discountPercentage}%
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="inline-flex rounded-lg bg-white border border-amber-300 p-0.5 text-[10px] font-bold shadow-2xs">
+                  <div className="inline-flex rounded-lg bg-white border border-amber-300 p-0.5 text-xs font-bold shadow-2xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -4539,7 +4565,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
               </div>
               {(totalItemDiscounts > 0 || billDiscountAmount > 0) && (
-                <div className="pt-1.5 border-t border-amber-200/60 flex items-center justify-between text-[11px] text-amber-900">
+                <div className="pt-1.5 border-t border-amber-200/60 flex items-center justify-between text-xs text-amber-900">
                   <span>
                     {totalItemDiscounts > 0 ? `Item Disc: -${formatMoney(totalItemDiscounts)} | ` : ''}
                     Bill Disc: -{formatMoney(billDiscountAmount)}
@@ -4554,20 +4580,20 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* Final Total Card */}
             <div className="p-3.5 bg-slate-900 text-white rounded-xl flex items-center justify-between">
               <div>
-                <span className="text-[10px] text-slate-400 uppercase font-bold block">Final Amount</span>
+                <span className="text-xs text-slate-500 uppercase font-bold block">Final Amount</span>
                 <span className="font-mono text-xl font-bold text-white">{formatMoney(finalTotal)}</span>
               </div>
               {paymentMethod === 'PARTIAL' ? (
                 <div className="text-right">
-                  <span className="text-[10px] font-mono text-amber-300 font-bold block">
+                  <span className="text-xs font-mono text-amber-300 font-bold block">
                     Cash {formatMoney(Math.min(finalTotal, Math.max(0, parseFloat(partialCashAmount) || 0)))} • Due {formatMoney(Math.max(0, finalTotal - Math.min(finalTotal, Math.max(0, parseFloat(partialCashAmount) || 0))))}
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-500/20 text-amber-300 rounded inline-block mt-0.5 border border-amber-500/30">
+                  <span className="text-xs font-bold px-2 py-0.5 bg-amber-500/20 text-amber-300 rounded inline-block mt-0.5 border border-amber-500/30">
                     PARTIAL (SPLIT)
                   </span>
                 </div>
               ) : (
-                <span className="text-[11px] font-bold px-2 py-0.5 bg-slate-800 rounded text-blue-400">
+                <span className="text-xs font-bold px-2 py-0.5 bg-slate-800 rounded text-blue-400">
                   {paymentMethod}
                 </span>
               )}
@@ -4632,12 +4658,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               #{checkoutSuccessOrder.paperBillNumber || checkoutSuccessOrder.orderNumber} • {formatMoney(checkoutSuccessOrder.netTotal)}
             </p>
             {checkoutSuccessOrder.orderNumber.startsWith('OFF-') && (
-              <div className="mb-3 p-2 bg-amber-50 border border-amber-200 rounded-xl text-center text-[11px] text-amber-900 font-medium">
+              <div className="mb-3 p-2 bg-amber-50 border border-amber-200 rounded-xl text-center text-xs text-amber-900 font-medium">
                 ⚡ <strong>Saved Offline</strong> — Stored safely in local memory. Will automatically sync to cloud when internet is available.
               </div>
             )}
             {checkoutSuccessOrder.paymentMethod === 'CHEQUE' && (
-              <div className="mb-3 p-2 bg-blue-50 border border-blue-200 rounded-xl text-left text-[11px] text-blue-900 font-mono flex items-center justify-between">
+              <div className="mb-3 p-2 bg-blue-50 border border-blue-200 rounded-xl text-left text-xs text-blue-900 font-mono flex items-center justify-between">
                 <span>Cheque: #{checkoutSuccessOrder.chequeNumber || 'N/A'}</span>
                 <span className="font-sans font-bold text-blue-700">{checkoutSuccessOrder.bankName || 'Cheque Payment'}</span>
               </div>
@@ -4646,13 +4672,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="mb-3 p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-left text-xs font-medium space-y-1">
                 <div className="flex items-center justify-between text-amber-900 font-bold">
                   <span>Partial Payment Recorded</span>
-                  <span className="text-[10px] bg-amber-200/80 text-amber-800 px-1.5 py-0.5 rounded font-mono font-bold">PARTIAL</span>
+                  <span className="text-xs bg-amber-200/80 text-amber-800 px-1.5 py-0.5 rounded font-mono font-bold">PARTIAL</span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-amber-800 font-mono">
+                <div className="flex items-center justify-between text-xs text-amber-800 font-mono">
                   <span>Paid Cash:</span>
                   <span className="font-bold text-emerald-700">{formatMoney(checkoutSuccessOrder.cashReceived || checkoutSuccessOrder.paidAmount || 0)}</span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-amber-800 font-mono">
+                <div className="flex items-center justify-between text-xs text-amber-800 font-mono">
                   <span>Credit Balance Due:</span>
                   <span className="font-bold text-rose-700">{formatMoney(checkoutSuccessOrder.balanceAmount || Math.max(0, checkoutSuccessOrder.netTotal - (checkoutSuccessOrder.cashReceived || 0)))}</span>
                 </div>
@@ -4708,7 +4734,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <h3 className="font-bold text-slate-900 text-sm">
                     Sales Targets & Performance
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     {targetProgress?.repName || user?.fullName || 'Sales Rep'} • {selectedLorry?.vehicleNumber || 'Route Van'}
                   </p>
                 </div>
@@ -4724,7 +4750,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             </div>
 
             {loadingTargets && !targetProgress ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-500">
                 <div className="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                 Calculating performance...
               </div>
@@ -4755,7 +4781,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         style={{ width: `${Math.min(100, targetProgress?.dailyPercentage || 0)}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                       <span>
                         Achieved Today: <strong className="text-slate-900">{formatMoney(targetProgress?.achievedToday || 0)}</strong>
                       </span>
@@ -4766,7 +4792,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   {/* Daily Sub-stats */}
-                  <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between text-[11px] text-slate-500">
+                  <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs text-slate-500">
                     <span>Today's Bills: <strong className="text-slate-800">{targetProgress?.todayBillsCount || 0}</strong></span>
                     {(targetProgress?.dailyRemaining || 0) > 0 ? (
                       <span className="text-amber-700 font-medium">To Goal: <strong>{formatMoney(targetProgress?.dailyRemaining || 0)}</strong></span>
@@ -4805,7 +4831,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         style={{ width: `${Math.min(100, targetProgress?.monthlyPercentage || 0)}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                       <span>
                         Billed This Month: <strong className="text-slate-900">{formatMoney(targetProgress?.achievedMonth || 0)}</strong>
                       </span>
@@ -4816,7 +4842,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   {/* Monthly Sub-stats */}
-                  <div className="pt-2 border-t border-indigo-200/60 flex items-center justify-between text-[11px] text-slate-500">
+                  <div className="pt-2 border-t border-indigo-200/60 flex items-center justify-between text-xs text-slate-500">
                     <span>Month Invoices: <strong className="text-slate-800">{targetProgress?.monthBillsCount || 0}</strong></span>
                     {(targetProgress?.monthlyRemaining || 0) > 0 ? (
                       <span className="text-indigo-700 font-medium">To Goal: <strong>{formatMoney(targetProgress?.monthlyRemaining || 0)}</strong></span>
@@ -4835,7 +4861,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <Users className="w-4 h-4 text-blue-600" />
                       <span className="font-semibold text-slate-700">New Retail Outlets Target</span>
                     </div>
-                    <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-lg border border-slate-200 font-mono text-[11px]">
+                    <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-lg border border-slate-200 font-mono text-xs">
                       {targetProgress?.targetNewClients} shops / month
                     </span>
                   </div>
@@ -4889,7 +4915,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <h3 className="font-bold text-slate-900 text-sm">
                     Finished Sales Bills
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     {selectedLorry?.vehicleNumber || 'Route Lorry'} • {filteredFinishedBills.length} Bills ({billsDateRangeLabel})
                   </p>
                 </div>
@@ -4911,7 +4937,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   type="button"
                   onClick={() => loadFinishedBills()}
                   disabled={loadingFinishedBills}
-                  className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition cursor-pointer"
+                  className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition cursor-pointer"
                   title="Refresh bills"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingFinishedBills ? 'animate-spin text-blue-600' : ''}`} />
@@ -4919,7 +4945,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowFinishedBillsModal(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                  className="p-2 text-slate-500 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4930,28 +4956,28 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             <div className="p-3 sm:px-5 bg-slate-50/80 border-b border-slate-100 shrink-0 space-y-2">
               <div className={`grid ${finishedBillsSummary.totalCheque > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 text-center`}>
                 <div className="p-2 rounded-xl bg-white border border-slate-200/60 shadow-2xs">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Total Sales</span>
+                  <span className="text-xs uppercase font-bold text-slate-500 block tracking-wider">Total Sales</span>
                   <span className="font-mono font-bold text-xs sm:text-sm text-slate-900">{formatMoney(finishedBillsSummary.totalValue)}</span>
                 </div>
                 <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 shadow-2xs">
-                  <span className="text-[10px] uppercase font-bold text-emerald-700 block tracking-wider">Cash Collected</span>
+                  <span className="text-xs uppercase font-bold text-emerald-700 block tracking-wider">Cash Collected</span>
                   <span className="font-mono font-bold text-xs sm:text-sm text-emerald-800">{formatMoney(finishedBillsSummary.totalCash)}</span>
                 </div>
                 {finishedBillsSummary.totalCheque > 0 && (
                   <div className="p-2 rounded-xl bg-blue-50/70 border border-blue-200/80 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-blue-700 block tracking-wider">Cheques ({finishedBillsSummary.chequeCount})</span>
+                    <span className="text-xs uppercase font-bold text-blue-700 block tracking-wider">Cheques ({finishedBillsSummary.chequeCount})</span>
                     <span className="font-mono font-bold text-xs sm:text-sm text-blue-800">{formatMoney(finishedBillsSummary.totalCheque)}</span>
                   </div>
                 )}
                 <div className="p-2 rounded-xl bg-rose-50/70 border border-rose-200/80 shadow-2xs">
-                  <span className="text-[10px] uppercase font-bold text-rose-700 block tracking-wider">Credit Given</span>
+                  <span className="text-xs uppercase font-bold text-rose-700 block tracking-wider">Credit Given</span>
                   <span className="font-mono font-bold text-xs sm:text-sm text-rose-800">{formatMoney(finishedBillsSummary.totalCredit)}</span>
                 </div>
               </div>
 
               {filteredFinishedBills.length > 0 && (
                 <div className="flex items-center justify-between px-2 pt-0.5 text-xs text-slate-500">
-                  <span className="text-[11px] font-medium">
+                  <span className="text-xs font-medium">
                     Showing {filteredFinishedBills.length} of {dateFilteredBills.length} bills ({billsDateRangeLabel})
                   </span>
                   <button
@@ -5007,7 +5033,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               {/* Search & Sort Bar */}
               {billsViewMode === 'BILLS' ? (
                 <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
                   <input
                     type="text"
                     value={billsSearch}
@@ -5018,7 +5044,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   {billsSearch && (
                     <button
                       onClick={() => setBillsSearch('')}
-                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                      className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-600 text-xs font-bold"
                     >
                       ✕
                     </button>
@@ -5027,7 +5053,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               ) : (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <div className="relative flex-1">
-                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
                     <input
                       type="text"
                       value={itemSearchQuery}
@@ -5038,7 +5064,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     {itemSearchQuery && (
                       <button
                         onClick={() => setItemSearchQuery('')}
-                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                        className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-600 text-xs font-bold"
                       >
                         ✕
                       </button>
@@ -5046,11 +5072,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0 overflow-x-auto pb-0.5">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase pr-0.5">Sort:</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase pr-0.5">Sort:</span>
                     <button
                       type="button"
                       onClick={() => setItemSortFilter('QTY_DESC')}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${itemSortFilter === 'QTY_DESC'
+                      className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${itemSortFilter === 'QTY_DESC'
                         ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                         }`}
@@ -5060,7 +5086,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <button
                       type="button"
                       onClick={() => setItemSortFilter('REVENUE_DESC')}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${itemSortFilter === 'REVENUE_DESC'
+                      className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${itemSortFilter === 'REVENUE_DESC'
                         ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                         }`}
@@ -5070,7 +5096,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <button
                       type="button"
                       onClick={() => setItemSortFilter('NAME')}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${itemSortFilter === 'NAME'
+                      className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${itemSortFilter === 'NAME'
                         ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                         }`}
@@ -5084,7 +5110,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               {/* Date Range Filter Row */}
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                  <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 pr-0.5 shrink-0">
+                  <div className="flex items-center gap-1 text-xs font-bold text-slate-500 pr-0.5 shrink-0">
                     <Calendar className="w-3.5 h-3.5 text-blue-600" />
                     <span>Date:</span>
                   </div>
@@ -5125,7 +5151,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       onChange={(e) => setCustomBillsStart(e.target.value)}
                       className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
-                    <span className="text-slate-400 text-xs font-medium">to</span>
+                    <span className="text-slate-500 text-xs font-medium">to</span>
                     <input
                       type="date"
                       value={customBillsEnd}
@@ -5145,7 +5171,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
               {/* Payment Filter Pills */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                <span className="text-[11px] font-bold text-slate-500 pr-0.5 shrink-0">
+                <span className="text-xs font-bold text-slate-500 pr-0.5 shrink-0">
                   Payment:
                 </span>
                 {(['ALL', 'CASH', 'CREDIT', 'CHEQUE'] as const).map(tab => {
@@ -5175,7 +5201,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         }`}
                     >
                       <span>{tab === 'ALL' ? 'All' : tab}</span>
-                      <span className={`text-[10px] font-mono px-1 rounded-full ${billsFilter === tab ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                      <span className={`text-xs font-mono px-1 rounded-full ${billsFilter === tab ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
                         }`}>
                         {count}
                       </span>
@@ -5190,7 +5216,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               /* Finished Bills Scrollable List */
               <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2.5 bg-slate-50/50">
                 {loadingFinishedBills && finishedBills.length === 0 ? (
-                  <div className="py-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+                  <div className="py-12 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
                     <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
                     <span>Loading finished bills...</span>
                   </div>
@@ -5198,7 +5224,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <div className="py-12 text-center bg-white rounded-2xl border border-dashed border-slate-200 p-6 space-y-2">
                     <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
                     <p className="text-xs font-bold text-slate-700">No finished bills found</p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-xs text-slate-500">
                       {billsSearch || billsFilter !== 'ALL'
                         ? 'No bills match your active search or filter.'
                         : 'Completed sales bills will appear here with full line details and reprint options.'}
@@ -5264,12 +5290,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               <span className={`font-mono font-bold text-xs px-2 py-0.5 rounded-lg border shadow-3xs ${theme.tag}`}>
                                 #{bill.paperBillNumber || bill.orderNumber}
                               </span>
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${theme.badge}`}>
+                              <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${theme.badge}`}>
                                 {theme.label}
                               </span>
                             </div>
-                            <p className="text-[10px] text-slate-500 font-mono mt-1">
-                              {new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(bill.createdAt).toLocaleDateString()}
+                            <p className="text-xs text-slate-500 font-mono mt-1">
+                              {new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(bill.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                             </p>
                           </div>
 
@@ -5278,11 +5304,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                               {formatMoney(bill.netTotal)}
                             </span>
                             {creditDue > 0 ? (
-                              <span className="text-[10px] font-bold text-rose-600 font-mono">
+                              <span className="text-xs font-bold text-rose-600 font-mono">
                                 Due: {formatMoney(creditDue)}
                               </span>
                             ) : (
-                              <span className="text-[10px] font-semibold text-emerald-600">
+                              <span className="text-xs font-semibold text-emerald-600">
                                 Paid in full
                               </span>
                             )}
@@ -5295,25 +5321,25 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             <p className="font-bold text-slate-800 truncate">
                               {bill.customer.name}
                               {bill.customer.code ? (
-                                <span className="text-[10px] text-slate-400 font-mono font-normal ml-1">
+                                <span className="text-xs text-slate-500 font-mono font-normal ml-1">
                                   [{bill.customer.code}]
                                 </span>
                               ) : null}
                             </p>
-                            <p className="text-[11px] text-slate-500 truncate">
+                            <p className="text-xs text-slate-500 truncate">
                               {bill.customer.companyName || bill.customer.deliveryAddress || bill.customer.city || 'Standard Outlet'}
                             </p>
                           </div>
                         </div>
 
                         {/* Items Summary & Expand Trigger */}
-                        <div className={`rounded-xl p-2 flex items-center justify-between text-[11px] ${theme.itemsBox}`}>
+                        <div className={`rounded-xl p-2 flex items-center justify-between text-xs ${theme.itemsBox}`}>
                           <div className="flex items-center gap-1.5 truncate">
                             <span className="font-semibold text-slate-800">{bill.items.length} Products</span>
                             <span>•</span>
                             <span>{totalItemsQty} units</span>
                             {totalFreeQty > 0 && (
-                              <span className="text-emerald-700 font-bold bg-emerald-100/70 px-1.5 py-0.2 rounded text-[10px]">
+                              <span className="text-emerald-700 font-bold bg-emerald-100/70 px-1.5 py-0.2 rounded text-xs">
                                 +{totalFreeQty} Free
                               </span>
                             )}
@@ -5332,15 +5358,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         {/* Expanded Items Breakdown */}
                         {isExpanded && (
                           <div className={`border rounded-xl p-2.5 space-y-1.5 text-xs animate-in fade-in ${theme.expandedBox}`}>
-                            <div className="flex justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-100">
+                            <div className="flex justify-between text-xs font-bold text-slate-500 uppercase tracking-wider pb-1 border-b border-slate-100">
                               <span>Item Name</span>
                               <span>Line Total</span>
                             </div>
                             {bill.items.map(item => (
-                              <div key={item.id} className="flex justify-between text-[11px] leading-tight">
+                              <div key={item.id} className="flex justify-between text-xs leading-tight">
                                 <div className="min-w-0 pr-2">
                                   <span className="font-medium text-slate-800 block truncate">{item.product.name}</span>
-                                  <span className="text-[10px] text-slate-400 font-mono">
+                                  <span className="text-xs text-slate-500 font-mono">
                                     {item.quantity} {item.product.unit || 'pcs'} x {formatMoney(item.unitPrice)}
                                     {item.freeQuantity > 0 && (
                                       <span className="text-emerald-600 font-bold ml-1">+{item.freeQuantity} Free</span>
@@ -5379,25 +5405,25 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 {/* 4 Mini Summary Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">SKUs Sold</span>
+                    <span className="text-xs uppercase font-bold text-slate-500 block tracking-wider">SKUs Sold</span>
                     <span className="font-mono font-bold text-sm text-slate-900">{itemWiseSalesData.totalSKUs} Products</span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-blue-600 block tracking-wider">Billed Units</span>
+                    <span className="text-xs uppercase font-bold text-blue-600 block tracking-wider">Billed Units</span>
                     <span className="font-mono font-bold text-sm text-blue-700">{itemWiseSalesData.totalSoldUnits} units</span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-emerald-600 block tracking-wider">Free Scheme</span>
+                    <span className="text-xs uppercase font-bold text-emerald-600 block tracking-wider">Free Scheme</span>
                     <span className="font-mono font-bold text-sm text-emerald-700">+{itemWiseSalesData.totalFreeUnits} Free</span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-emerald-700 block tracking-wider">Total Sales</span>
+                    <span className="text-xs uppercase font-bold text-emerald-700 block tracking-wider">Total Sales</span>
                     <span className="font-mono font-bold text-sm text-emerald-800">{formatMoney(itemWiseSalesData.totalRevenue)}</span>
                   </div>
                 </div>
 
                 {loadingFinishedBills && itemWiseSalesData.items.length === 0 ? (
-                  <div className="py-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+                  <div className="py-12 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
                     <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
                     <span>Loading item-wise sales...</span>
                   </div>
@@ -5405,7 +5431,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <div className="py-12 text-center bg-white rounded-2xl border border-dashed border-slate-200 p-6 space-y-2">
                     <Boxes className="w-8 h-8 text-slate-300 mx-auto" />
                     <p className="text-xs font-bold text-slate-700">No item sales recorded for {billsDateRangeLabel}</p>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-xs text-slate-500">
                       {itemSearchQuery || billsFilter !== 'ALL'
                         ? 'No product matches your active search or payment filter.'
                         : 'Products billed to customers in this date range will automatically appear here with total units and revenue.'}
@@ -5416,7 +5442,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs min-w-[560px]">
                         <thead>
-                          <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                          <tr className="bg-slate-50/80 border-b border-slate-200/80 text-xs font-bold text-slate-500 uppercase tracking-wider">
                             <th className="py-2.5 px-3 w-8">#</th>
                             <th className="py-2.5 px-3">Product Name & SKU</th>
                             <th className="py-2.5 px-2 text-right">Unit Price</th>
@@ -5435,7 +5461,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                             return (
                               <tr key={item.productId} className="hover:bg-slate-50/80 transition-colors">
-                                <td className="py-2.5 px-3 text-slate-400 font-mono text-[11px]">
+                                <td className="py-2.5 px-3 text-slate-500 font-mono text-xs">
                                   {idx + 1}
                                 </td>
                                 <td className="py-2.5 px-3">
@@ -5443,8 +5469,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                     {item.name}
                                   </div>
                                   <div className="flex items-center gap-1.5 mt-0.5">
-                                    <span className="font-mono text-[10px] text-slate-400">{item.sku}</span>
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
+                                    <span className="font-mono text-xs text-slate-500">{item.sku}</span>
+                                    <span className="text-xs px-1 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
                                       {item.category}
                                     </span>
                                   </div>
@@ -5453,11 +5479,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                   {formatMoney(item.unitPrice)}
                                 </td>
                                 <td className="py-2.5 px-2 text-center font-bold text-slate-900 font-mono">
-                                  {item.soldQuantity} <span className="text-[10px] font-normal text-slate-400">{item.unit}</span>
+                                  {item.soldQuantity} <span className="text-xs font-normal text-slate-500">{item.unit}</span>
                                 </td>
                                 <td className="py-2.5 px-2 text-center font-mono">
                                   {item.freeQuantity > 0 ? (
-                                    <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                    <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-xs">
                                       +{item.freeQuantity}
                                     </span>
                                   ) : (
@@ -5470,7 +5496,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                                 <td className="py-2.5 px-3 text-right font-bold font-mono text-slate-900">
                                   {formatMoney(item.totalRevenue)}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono text-slate-500 text-[11px]">
+                                <td className="py-2.5 px-3 text-right font-mono text-slate-500 text-xs">
                                   <div className="inline-flex items-center gap-1">
                                     <span>{share}%</span>
                                     <div className="w-10 h-1.5 bg-slate-100 rounded-full overflow-hidden hidden sm:inline-block">
@@ -5550,7 +5576,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Delivery Route & Visit Audit</h2>
-                  <p className="text-[11px] text-slate-500 font-medium">
+                  <p className="text-xs text-slate-500 font-medium">
                     {routeStatus?.route?.name || selectedLorry?.vehicleNumber || 'Assigned Delivery Territory'}
                   </p>
                 </div>
@@ -5567,19 +5593,19 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* Metrics Ribbon */}
             <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 border-b border-slate-200/80 text-center">
               <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-                <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Scheduled</span>
+                <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Scheduled</span>
                 <span className="text-lg font-black text-slate-800 font-mono">
                   {routeStatus?.totalCustomers ?? routeOptimization?.totalCount ?? 0}
                 </span>
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 shadow-2xs">
-                <span className="block text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Visited</span>
+                <span className="block text-xs font-bold text-emerald-700 uppercase tracking-wider">Visited</span>
                 <span className="text-lg font-black text-emerald-600 font-mono">
                   {routeStatus?.visitedCount ?? routeOptimization?.visitedCount ?? 0}
                 </span>
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-amber-200 bg-amber-50/30 shadow-2xs">
-                <span className="block text-[10px] font-bold text-amber-700 uppercase tracking-wider">Remaining</span>
+                <span className="block text-xs font-bold text-amber-700 uppercase tracking-wider">Remaining</span>
                 <span className="text-lg font-black text-amber-600 font-mono">
                   {routeStatus?.unvisitedCount ?? ((routeOptimization?.totalCount || 0) - (routeOptimization?.visitedCount || 0))}
                 </span>
@@ -5592,7 +5618,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Driver Accountability Warning</p>
-                  <p className="text-[11px] text-amber-700 mt-0.5">
+                  <p className="text-xs text-amber-700 mt-0.5">
                     {routeStatus?.unvisitedCount} scheduled shops on today's delivery run have not been verified with GPS geofence check-in or bill issuance yet.
                   </p>
                 </div>
@@ -5609,7 +5635,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 <div className="p-6 text-center bg-emerald-50/50 border border-emerald-200 rounded-xl">
                   <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-1.5" />
                   <p className="text-xs font-bold text-emerald-900">All Scheduled Stores Visited!</p>
-                  <p className="text-[11px] text-emerald-700 mt-0.5">Great job! 100% route completion verified.</p>
+                  <p className="text-xs text-emerald-700 mt-0.5">Great job! 100% route completion verified.</p>
                 </div>
               ) : (
                 routeStatus.unvisitedCustomers.map(cust => (
@@ -5620,11 +5646,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-xs text-slate-900 truncate">{cust.name}</span>
-                        <span className="text-[9px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-full">
+                        <span className="text-xs font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-full">
                           Pending
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      <p className="text-xs text-slate-500 truncate mt-0.5">
                         {cust.deliveryAddress || cust.city || cust.phone || 'Angoda'}
                       </p>
                     </div>
@@ -5637,7 +5663,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                             setShowSkippedModal(false);
                             handleNavigateToCustomer(cust as any);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
                         >
                           <Navigation className="w-3 h-3" />
                           <span>Navigate</span>
@@ -5651,7 +5677,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           setShowSkippedModal(false);
                           setCurrentStep(2);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 transition cursor-pointer"
                       >
                         <Receipt className="w-3 h-3" />
                         <span>Bill Shop</span>
@@ -5734,7 +5760,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 leading-tight">Shift Hub & Route Menu</h2>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
                     {selectedLorry?.vehicleNumber || 'Route Lorry'} {selectedLorry?.route ? `• ${selectedLorry.route.name}` : ''}
                   </p>
                 </div>
@@ -5762,7 +5788,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         <span className="text-xs font-bold text-slate-800">Office Fleet Tracking</span>
                         <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
                       </div>
-                      <p className="text-[10px] text-slate-600 truncate mt-0.5">
+                      <p className="text-xs text-slate-600 truncate mt-0.5">
                         Live GPS broadcast active (Enforced by company)
                       </p>
                     </div>
@@ -5795,7 +5821,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-800 block truncate">Lorry Stock</span>
-                    <span className="text-[10px] text-slate-500 font-mono">{lorryProducts.length} SKUs</span>
+                    <span className="text-xs text-slate-500 font-mono">{lorryProducts.length} SKUs</span>
                   </div>
                 </button>
 
@@ -5814,7 +5840,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-800 block truncate">Item Sales</span>
-                    <span className="text-[10px] text-slate-500 font-mono">{itemWiseSalesData.items.length} Sold</span>
+                    <span className="text-xs text-slate-500 font-mono">{itemWiseSalesData.items.length} Sold</span>
                   </div>
                 </button>
 
@@ -5831,7 +5857,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-800 block truncate">Scan Barcode</span>
-                    <span className="text-[10px] text-slate-500">Camera</span>
+                    <span className="text-xs text-slate-500">Camera</span>
                   </div>
                 </button>
 
@@ -5849,7 +5875,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-800 block truncate">Refresh App</span>
-                    <span className="text-[10px] text-slate-500">Sync Stock</span>
+                    <span className="text-xs text-slate-500">Sync Stock</span>
                   </div>
                 </button>
               </div>
@@ -5873,16 +5899,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Exchange Stock Between Lorries</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700">
+                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700">
                           Transfer
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Transfer or swap items with another lorry on route when stock runs low
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-purple-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-purple-600 transition" />
                 </button>
 
                 {/* 0c. Cloud Sync & Offline Bills */}
@@ -5901,16 +5927,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Cloud Sync & Offline Bills</span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${pendingBillsCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                        <span className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${pendingBillsCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
                           {pendingBillsCount > 0 ? `${pendingBillsCount} Pending Sync` : 'All Synced'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         {isOnline ? 'Connected to cloud. Tap to sync now.' : 'Offline mode. Bills saved locally until connection restores.'}
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-amber-600 transition" />
                 </button>
 
                 {/* 1. Route Stops & Geofenced Sequence */}
@@ -5931,17 +5957,17 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Smart Route & Sequence</span>
                         {routeStatus && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700">
+                          <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700">
                             {routeStatus.visitedCount}/{routeStatus.totalCustomers} Visited
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Optimized stop order, geofence check-ins, and shop list
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-blue-600 transition" />
                 </button>
 
                 {/* 2. Rep Sales Targets & Progress */}
@@ -5962,17 +5988,17 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Sales Target & Commission</span>
                         {targetProgress && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700">
+                          <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700">
                             {Math.round(targetProgress.dailyPercentage)}% Achieved
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Daily & monthly sales targets, quotas and incentives
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-purple-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-purple-600 transition" />
                 </button>
 
                 {/* 2. Rep Sales Targets & Progress */}
@@ -5995,16 +6021,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Today's Invoices & Bills</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700">
+                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700">
                           {finishedBills.length} Bill{finishedBills.length === 1 ? '' : 's'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Reprint invoices, view summary report, and verify collections
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-600 transition" />
                 </button>
 
                 {/* 3b. Item-Wise Sales Breakdown */}
@@ -6025,16 +6051,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Item-Wise Sales & Quantities</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
                           {itemWiseSalesData.items.length} SKUs
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Breakdown of units sold, free scheme issues, and revenue per item with date filters
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-600 transition" />
                 </button>
 
                 {/* 4. Direct Outstanding Collection (Cash / Cheque) */}
@@ -6052,12 +6078,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     </div>
                     <div>
                       <span className="text-xs font-bold text-slate-800">Direct Outstanding Collection</span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Collect cash, cheque or transfer directly from shop credit
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-600 transition" />
                 </button>
 
                 {/* 5. Direct Returns Collection (Damage / Resale) */}
@@ -6075,12 +6101,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     </div>
                     <div>
                       <span className="text-xs font-bold text-slate-800">Direct Returns Collection</span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Collect damaged or resale returns &amp; issue credit note
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-amber-600 transition" />
                 </button>
 
                 {/* 6. Display & Text Size Settings */}
@@ -6099,16 +6125,16 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">Display & Text Size</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-[#0C3B9B] border border-blue-200 font-mono">
+                        <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-[#0C3B9B] border border-blue-200 font-mono">
                           {fontPreset.percentage}% • {fontPreset.label}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         Increase or decrease font size for mobile field readability
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition" />
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-blue-600 transition" />
                 </button>
 
               </div>
@@ -6129,12 +6155,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <span className="text-xs font-bold text-blue-950 block">
                         Restore Route Guidance Tiles
                       </span>
-                      <span className="text-[10px] text-blue-700">
+                      <span className="text-xs text-blue-700">
                         Unhide Next Stop and Route summary cards on Step 1
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-200 text-blue-900 shrink-0">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-blue-200 text-blue-900 shrink-0">
                     Unhide
                   </span>
                 </button>
@@ -6281,11 +6307,11 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight leading-tight truncate">
                     Available Stock to Bill
                   </h1>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                     {selectedLorry?.vehicleNumber || 'Route Lorry'}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 font-medium truncate">
+                <p className="text-xs text-slate-500 font-medium truncate">
                   {selectedLorry?.route ? `${selectedLorry.route.name} • ` : ''}Driver: {selectedLorry?.driverName || 'Assigned Driver'}
                 </p>
               </div>
@@ -6338,19 +6364,19 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* 4 KPI Summary Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
                   Loaded Items
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="text-xl font-extrabold text-slate-900 tracking-tight">
                     {stockPageStats.itemCount}
                   </span>
-                  <span className="text-xs font-bold text-slate-400">SKUs</span>
+                  <span className="text-xs font-bold text-slate-500">SKUs</span>
                 </div>
               </div>
 
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
                   Available Paid
                 </span>
                 <div className="flex items-baseline gap-1">
@@ -6362,7 +6388,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               </div>
 
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
                   Free Issue Stock
                 </span>
                 <div className="flex items-baseline gap-1">
@@ -6374,7 +6400,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               </div>
 
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
                   Lorry Valuation
                 </span>
                 <div className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
@@ -6388,7 +6414,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="flex flex-col sm:flex-row gap-2">
                 {/* Search Box */}
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-slate-400" />
+                  <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-slate-500" />
                   <input
                     type="text"
                     value={stockSearch}
@@ -6400,7 +6426,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     <button
                       type="button"
                       onClick={() => setStockSearch('')}
-                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold w-4 h-4 flex items-center justify-center cursor-pointer"
+                      className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-600 text-xs font-bold w-4 h-4 flex items-center justify-center cursor-pointer"
                     >
                       ✕
                     </button>
@@ -6446,7 +6472,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         }`}
                     >
                       <span>{cat.name}</span>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${stockCategoryFilter.toLowerCase() === cat.name.toLowerCase()
+                      <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${stockCategoryFilter.toLowerCase() === cat.name.toLowerCase()
                         ? 'bg-white/20 text-white'
                         : 'bg-slate-200 text-slate-700'
                         }`}>
@@ -6503,10 +6529,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <div className="space-y-1.5">
                         {/* Top meta tags */}
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                          <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
                             {product.sku}
                           </span>
-                          <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md">
+                          <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md">
                             {product.category}
                           </span>
                         </div>
@@ -6521,9 +6547,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           <span className="font-extrabold text-slate-900">
                             {formatMoney(product.unitPrice)}
                           </span>
-                          <span className="text-slate-400 font-medium">/ {product.unit}</span>
+                          <span className="text-slate-500 font-medium">/ {product.unit}</span>
                           {hasScheme && (
-                            <span className="text-[10px] font-bold text-purple-700 bg-purple-50 border border-purple-200/80 px-1.5 py-0.2 rounded-md">
+                            <span className="text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200/80 px-1.5 py-0.2 rounded-md">
                               Buy {product.freeRatioBuy} + {product.freeRatioGet} Free
                             </span>
                           )}
@@ -6570,7 +6596,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                         >
                           {!selectedCustomerId ? (
                             <>
-                              <Lock className="w-3.5 h-3.5 text-slate-400" />
+                              <Lock className="w-3.5 h-3.5 text-slate-500" />
                               <span>Select Shop First</span>
                             </>
                           ) : (
@@ -6642,7 +6668,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <h3 className="text-sm font-extrabold text-slate-900 truncate">
                     Pre-Order: {selectedCustomer?.name || 'Customer'}
                   </h3>
-                  <p className="text-[11px] text-slate-500 truncate">
+                  <p className="text-xs text-slate-500 truncate">
                     Book in-stock warehouse items for next route visit.
                   </p>
                 </div>
@@ -6650,7 +6676,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPreOrderModal(false)}
-                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer shrink-0"
+                className="text-slate-500 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -6660,7 +6686,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="p-3.5 space-y-2.5 border-b border-slate-100 bg-white shrink-0">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Delivery Date</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">Delivery Date</label>
                     <input
                       type="date"
                       value={preOrderDeliveryDate}
@@ -6669,7 +6695,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block mb-1">Remarks (Optional)</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">Remarks (Optional)</label>
                     <input
                       type="text"
                       value={preOrderNotes}
@@ -6683,7 +6709,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 {/* Search & Selected Filter */}
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={preOrderSearch}
@@ -6695,7 +6721,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <button
                         type="button"
                         onClick={() => setPreOrderSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 text-xs font-bold cursor-pointer"
                       >
                         ✕
                       </button>
@@ -6707,7 +6733,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       <button
                         type="button"
                         onClick={() => setPreOrderSelectedOnly(prev => !prev)}
-                        className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer shrink-0 ${
+                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
                           preOrderSelectedOnly
                             ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -6724,7 +6750,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreOrderSizeFilter('ALL')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
                       preOrderSizeFilter === 'ALL'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -6737,7 +6763,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       key={size}
                       type="button"
                       onClick={() => setPreOrderSizeFilter(prev => (prev === size ? 'ALL' : size))}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
                         preOrderSizeFilter === size
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -6752,7 +6778,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               {/* Scrollable Search & Tap Product List */}
               <div className="p-3 space-y-2 overflow-y-auto flex-1 min-h-0 bg-slate-50/60">
                 {preOrderStockLoading ? (
-                  <div className="py-10 text-center text-xs text-slate-400">
+                  <div className="py-10 text-center text-xs text-slate-500">
                     Checking live warehouse stock...
                   </div>
                 ) : preOrderStockError ? (
@@ -6771,7 +6797,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                   if (list.length === 0) {
                     return (
-                      <div className="py-10 text-center text-xs text-slate-400">
+                      <div className="py-10 text-center text-xs text-slate-500">
                         {preOrderSelectedOnly ? 'No items picked yet.' : 'No in-stock products available for pre-order.'}
                       </div>
                     );
@@ -6797,18 +6823,18 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-xs text-slate-900 truncate">{p.name}</div>
-                          <div className="text-[10px] font-mono text-slate-500">
+                          <div className="text-xs font-mono text-slate-500">
                             {p.sku} &bull; {formatMoney(p.unitPrice || 0)} &bull;{' '}
                             <span className={isOverStock ? 'text-rose-700 font-bold' : 'text-emerald-700 font-semibold'}>
                               Avail: {avail} {p.unit}
                             </span>
                           </div>
                           {isOverStock ? (
-                            <div className="text-[11px] font-bold text-rose-700 mt-0.5">
+                            <div className="text-xs font-bold text-rose-700 mt-0.5">
                               Exceeds available stock (max {avail} {p.unit})
                             </div>
                           ) : isSelected && (
-                            <div className="text-[11px] font-mono font-bold text-indigo-700 mt-0.5">
+                            <div className="text-xs font-mono font-bold text-indigo-700 mt-0.5">
                               Amount: {formatMoney(numQty * (p.unitPrice || 0))}
                             </div>
                           )}
@@ -6903,7 +6929,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 return (
                   <div className="px-4 py-3 border-t border-slate-200/80 bg-white space-y-2.5 shrink-0">
                     {preOrderSubmitError && (
-                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold flex items-start justify-between gap-2">
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start justify-between gap-2">
                         <div className="flex items-start gap-1.5 min-w-0">
                           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                           <span>{preOrderSubmitError}</span>
@@ -6918,7 +6944,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
+                      <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
                         <span><strong className="text-slate-900">{picked.length}</strong> items</span>
                         <span>&bull;</span>
                         <span><strong className="text-indigo-700 font-mono">{totalUnits}</strong> units</span>
@@ -6978,12 +7004,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Pre-Order Discounts</h3>
-                <p className="text-[11px] text-slate-400">Apply item-wise or total bill discounts (% or Rs.)</p>
+                <p className="text-xs text-slate-500">Apply item-wise or total bill discounts (% or Rs.)</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPreOrderDiscountModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
+                className="p-1 text-slate-500 hover:text-slate-700 rounded-xl cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -6994,7 +7020,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800">Total Bill Discount</span>
-                  <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold">
+                  <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs font-bold">
                     <button
                       type="button"
                       onClick={() => setPreOrderBillDiscount(prev => ({ ...prev, mode: 'PCT' }))}
@@ -7045,20 +7071,20 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-slate-900 truncate">{prod.name}</div>
-                              <div className="text-[10px] font-mono text-slate-400">
+                              <div className="text-xs font-mono text-slate-500">
                                 {qty} × {formatMoney(prod.unitPrice || 0)} = {formatMoney(gross)}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
                               <div className="text-xs font-mono font-bold text-indigo-700">{formatMoney(netLine)}</div>
                               {dAmt > 0 && (
-                                <div className="text-[10px] font-mono text-emerald-600">−{formatMoney(dAmt)}</div>
+                                <div className="text-xs font-mono text-emerald-600">−{formatMoney(dAmt)}</div>
                               )}
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 text-[10px] font-bold shrink-0">
+                            <div className="flex items-center bg-slate-100 rounded-lg p-0.5 text-xs font-bold shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setPreOrderItemDiscounts(prev => ({ ...prev, [pid]: { mode: 'PCT', value: disc.value } }))}
@@ -7137,7 +7163,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <h3 className="text-sm font-bold text-slate-900 leading-tight">
                     {salarySlipRole === 'DRIVER' ? 'Lorry Driver Salary & Route Pay' : 'My Salary & Route Commission'}
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
                     {salarySlip ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][(salarySlip.period?.month || 1) - 1]} ${salarySlip.period?.year}` : 'Current Month Slip'} &bull; Live Payroll Preview
                   </p>
                 </div>
@@ -7148,7 +7174,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenSalarySlip('REP')}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-[10.5px] transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer ${
                       salarySlipRole === 'REP'
                         ? 'bg-white text-blue-700 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -7159,7 +7185,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenSalarySlip('DRIVER')}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-[10.5px] transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer ${
                       salarySlipRole === 'DRIVER'
                         ? 'bg-white text-blue-700 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -7181,15 +7207,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             {/* Modal Body */}
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
               {loadingSalarySlip ? (
-                <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                <div className="py-12 flex flex-col items-center justify-center text-slate-500 gap-2">
                   <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
                   <span className="text-xs font-semibold">Calculating live route earnings &amp; attendance...</span>
                 </div>
               ) : !salarySlip ? (
                 <div className="py-8 text-center text-slate-500">
-                  <AlertCircle className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                  <AlertCircle className="w-8 h-8 text-slate-500 mx-auto mb-2" />
                   <p className="font-semibold">Employee profile not linked</p>
-                  <p className="text-[11px] text-slate-400 mt-1">Please make sure this Rep user is linked to an Employee record in HR.</p>
+                  <p className="text-xs text-slate-500 mt-1">Please make sure this Rep user is linked to an Employee record in HR.</p>
                 </div>
               ) : (
                 <>
@@ -7197,13 +7223,13 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <div className="p-3 bg-gradient-to-r from-blue-50/80 to-indigo-50/80 border border-blue-100 rounded-2xl flex items-center justify-between">
                     <div>
                       <p className="font-bold text-slate-900 text-sm">{salarySlip.employee?.fullName || user?.fullName}</p>
-                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      <p className="text-xs text-slate-500 font-mono mt-0.5">
                         {salarySlip.employee?.employeeNumber || 'REP-EMP'} &bull; {salarySlip.employee?.designation || 'Sales Representative'}
                       </p>
                     </div>
                     {selectedLorry?.vehicleNumber && (
                       <div className="text-right">
-                        <span className="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">Assigned Lorry</span>
+                        <span className="text-xs font-bold text-blue-700 uppercase tracking-wider block">Assigned Lorry</span>
                         <span className="font-bold text-slate-800 text-xs font-mono">{selectedLorry.vehicleNumber}</span>
                       </div>
                     )}
@@ -7212,25 +7238,25 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   {/* 3 Metric Mini Cards */}
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                      <span className="text-[10px] text-slate-500 font-semibold block uppercase tracking-wider">Days Worked</span>
+                      <span className="text-xs text-slate-500 font-semibold block uppercase tracking-wider">Days Worked</span>
                       <span className="text-base font-extrabold text-slate-900 font-mono mt-0.5 block">
                         {salarySlip.attendanceMetrics?.workedDays ?? 0}
-                        <span className="text-[10px] text-slate-400 font-normal"> / 26d</span>
+                        <span className="text-xs text-slate-500 font-normal"> / 26d</span>
                       </span>
                     </div>
 
                     <div className={`p-2.5 rounded-xl border ${(salarySlip.attendanceMetrics?.absentDays ?? 0) > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-slate-50 border-slate-200/80'}`}>
-                      <span className={`text-[10px] font-semibold block uppercase tracking-wider ${(salarySlip.attendanceMetrics?.absentDays ?? 0) > 0 ? 'text-rose-700' : 'text-slate-500'}`}>
+                      <span className={`text-xs font-semibold block uppercase tracking-wider ${(salarySlip.attendanceMetrics?.absentDays ?? 0) > 0 ? 'text-rose-700' : 'text-slate-500'}`}>
                         Days Absent
                       </span>
                       <span className={`text-base font-extrabold font-mono mt-0.5 block ${(salarySlip.attendanceMetrics?.absentDays ?? 0) > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
                         {salarySlip.attendanceMetrics?.absentDays ?? 0}
-                        <span className="text-[10px] text-slate-400 font-normal"> d</span>
+                        <span className="text-xs text-slate-500 font-normal"> d</span>
                       </span>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                      <span className="text-[10px] text-slate-500 font-semibold block uppercase tracking-wider">
+                      <span className="text-xs text-slate-500 font-semibold block uppercase tracking-wider">
                         {salarySlipRole === 'REP' ? 'Commission' : 'OT Hours'}
                       </span>
                       <span className="text-base font-extrabold text-emerald-600 font-mono mt-0.5 block truncate">
@@ -7242,12 +7268,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   {/* Route Sales Note */}
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between text-[11px]">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-1.5 text-emerald-900">
                       <Target className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>Route Sales Total: <strong>{formatMoney(salarySlip.earnings?.monthlySalesTotal ?? 0)}</strong></span>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-200/80 text-emerald-900 font-mono font-bold text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-200/80 text-emerald-900 font-mono font-bold text-xs">
                       {salarySlip.earnings?.commissionRate ?? 1.5}% Rate
                     </span>
                   </div>
@@ -7256,7 +7282,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
                     {/* Earnings Group */}
                     <div className="p-3 space-y-1.5">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Earnings</p>
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Earnings</p>
                       <div className="flex justify-between items-center text-slate-700">
                         <span>Basic Salary</span>
                         <span className="font-mono font-semibold">{formatMoney(salarySlip.earnings?.basicSalary ?? 0)}</span>
@@ -7287,12 +7313,12 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                     {/* Deductions Group */}
                     <div className="p-3 space-y-1.5 bg-slate-50/40">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Deductions</p>
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Deductions</p>
                       {(salarySlip.deductions?.absentDeduction ?? 0) > 0 && (
                         <div className="flex justify-between items-center text-rose-700 bg-rose-50/80 px-2 py-1.5 rounded-lg border border-rose-200/60 font-medium">
                           <div>
                             <span className="font-bold text-xs block leading-tight">Unpaid Absence (No-Pay)</span>
-                            <span className="text-[10px] text-rose-600">
+                            <span className="text-xs text-rose-600">
                               {salarySlip.attendanceMetrics?.absentDays ?? 0} unworked days @ Rs. {(salarySlip.deductions?.dailyBasicRate || 0).toFixed(0)}/day
                             </span>
                           </div>
@@ -7328,8 +7354,8 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     {/* Net Take-Home Pay Pill */}
                     <div className="p-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white flex items-center justify-between">
                       <div>
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-100 block">Net Estimated Take-Home Pay</span>
-                        <span className="text-[11px] text-emerald-100 font-medium">After all EPF &amp; advance deductions</span>
+                        <span className="text-xs uppercase font-bold tracking-wider text-emerald-100 block">Net Estimated Take-Home Pay</span>
+                        <span className="text-xs text-emerald-100 font-medium">After all EPF &amp; advance deductions</span>
                       </div>
                       <span className="text-xl font-extrabold font-mono tracking-tight">
                         {formatMoney(salarySlip.netPayable ?? 0)}
@@ -7338,7 +7364,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </div>
 
                   {/* Informational Employer Contributions */}
-                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[10.5px] text-slate-500 flex items-center justify-between">
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-500 flex items-center justify-between">
                     <span>Employer Benefits Paid:</span>
                     <span className="font-medium text-slate-700 font-mono">
                       EPF (12%): {formatMoney(salarySlip.deductions?.employerEpf ?? 0)} &bull; ETF (3%): {formatMoney(salarySlip.deductions?.employerEtf ?? 0)}
