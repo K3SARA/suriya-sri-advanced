@@ -388,7 +388,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
             <div className="text-sm font-extrabold text-slate-900 leading-tight truncate">Suriya Sri Holdings</div>
             <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 truncate">
               <Truck className="w-3 h-3 shrink-0" />
-              <span className="truncate">{user.username} ({user.fullName})</span>
+              <span className="truncate">{user.username}</span>
             </div>
           </div>
         </div>
@@ -405,7 +405,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
               title="View current stock loaded in this lorry"
             >
               <Package className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Lorry Stock</span>
+              <span className="sm:hidden">Stock</span><span className="hidden sm:inline">Lorry Stock</span>
               <span className="px-1.5 py-0.5 rounded-md bg-blue-200/70 text-blue-950 font-mono text-xs">
                 {totalUnitsOnLorry}
               </span>
@@ -419,12 +419,8 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
               title="Unload returned or remaining items back to warehouse stock"
             >
               <ArrowDownToLine className="w-3.5 h-3.5" />
+              <span className="sm:hidden">Unload</span>
               <span className="hidden sm:inline">Unload to Stock</span>
-              {totalUnitsOnLorry > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-200/70 text-amber-950 font-mono text-xs">
-                  {totalUnitsOnLorry}
-                </span>
-              )}
             </button>
           )}
           <div className="relative">
@@ -526,13 +522,10 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                       className="w-full bg-white hover:bg-slate-50/80 active:scale-[0.99] border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between gap-3 text-left shadow-2xs transition cursor-pointer"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-slate-900 truncate">{cust.name}</span>
-                          <span className="text-xs font-mono text-slate-500">{cust.code}</span>
-                        </div>
-                        <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                        <span className="font-bold text-sm text-slate-900 block leading-snug">{cust.name}</span>
+                        <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 min-w-0">
                           {cust.phone && cust.phone !== '-' && (
-                            <span className="flex items-center gap-1">
+                            <span className="flex items-center gap-1 shrink-0">
                               <Phone className="w-3 h-3" /> {cust.phone}
                             </span>
                           )}
@@ -540,21 +533,23 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
                             <MapPin className="w-3 h-3 shrink-0" /> {cust.city || cust.deliveryAddress}
                           </span>
                         </div>
+                        {((cust.outstandingBalance || 0) > 0 || pendingCount > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {(cust.outstandingBalance || 0) > 0 && (
+                              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-mono font-bold whitespace-nowrap">
+                                Owes {formatMoney(cust.outstandingBalance || 0)}
+                              </span>
+                            )}
+                            {pendingCount > 0 && (
+                              <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 text-xs font-bold whitespace-nowrap">
+                                {pendingCount} Pre-Order{pendingCount > 1 ? 's' : ''}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                        {(cust.outstandingBalance || 0) > 0 && (
-                          <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-mono font-bold">
-                            Due: {formatMoney(cust.outstandingBalance || 0)}
-                          </span>
-                        )}
-                        {pendingCount > 0 && (
-                          <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 text-xs font-bold">
-                            {pendingCount} Pre-Order{pendingCount > 1 ? 's' : ''}
-                          </span>
-                        )}
-                        <ChevronRight className="w-4 h-4 text-slate-500" />
-                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                     </button>
                   );
                 })

@@ -214,6 +214,51 @@ function officeMayUse(method: string, routePath: string): boolean {
   return true;
 }
 
+/**
+ * Field logins (sales reps, lorry drivers, suppliers) may only call what their own app uses.
+ * Everything else (prices, stock, reports, suppliers, expenses...) is refused by the server,
+ * not only hidden in their app.
+ */
+const FIELD_ROLE_ROUTES: Record<string, string[]> = {
+  REP: [
+    'GET /customers', 'GET /customers/:id/pre-orders', 'GET /customers/:id/returnable-products',
+    'GET /customers/:id/unpaid-bills', 'GET /lorries', 'GET /lorries/:id/route-status', 'GET /lorries/transfers',
+    'GET /pre-orders/stock-availability', 'GET /products', 'GET /products/scan/:id', 'GET /orders',
+    'GET /rep/attendance/today', 'GET /rep/salary-slip/current', 'GET /reps/my-targets', 'GET /routes',
+    'GET /routes/:id/optimized', 'GET /settings',
+    'POST /customers', 'POST /customers/:id/payments', 'POST /customers/:id/verify-credit-override',
+    'POST /lorries/:id/bills', 'POST /lorries/:id/location', 'POST /lorries/transfer-stock', 'POST /orders',
+    'POST /pre-orders', 'POST /rep/attendance/check-in', 'POST /rep/attendance/check-out', 'POST /rep/location',
+    'PUT /customers/:id'
+  ],
+  LORRY: [
+    'GET /customers', 'GET /customers/:id/returnable-products', 'GET /customers/:id/unpaid-bills',
+    'GET /lorries', 'GET /lorries/:id', 'GET /orders/:id', 'GET /pre-orders', 'GET /settings',
+    'POST /customers/:id/payments', 'POST /lorries/:id/bills', 'POST /lorries/:id/unload',
+    'POST /lorries/:id/location', 'POST /pre-orders/:id/confirm'
+  ],
+  SUPPLIER: [
+    'GET /supplier-portal/dashboard', 'GET /supplier-portal/suppliers', 'POST /supplier-portal/dispatch',
+    'POST /products', 'GET /analytics/distributor-performance'
+  ]
+};
+const FIELD_ROLE_MATCHERS: Record<string, RegExp[]> = Object.fromEntries(
+  Object.entries(FIELD_ROLE_ROUTES).map(([role, routes]) => [
+    role,
+    routes.map(r => {
+      const [method, routePath] = r.split(' ');
+      return new RegExp('^' + method + ' ' + routePath.replace(/:id/g, '[^/]+') + '/?$');
+    })
+  ])
+);
+function fieldRoleMayUse(role: string, method: string, routePath: string): boolean {
+  if (routePath.startsWith('/auth/')) return true;
+  const matchers = FIELD_ROLE_MATCHERS[role];
+  if (!matchers) return false;
+  const key = `${method} ${routePath}`;
+  return matchers.some(m => m.test(key));
+}
+
 app.use('/api', async (req, res, next) => {
   if (req.method === 'OPTIONS' || PUBLIC_API_ROUTES.has(`${req.method} ${req.path}`)) return next();
   if (!isAuthReady()) {
@@ -234,6 +279,8 @@ app.use('/api', async (req, res, next) => {
       if (!officeMayUse(req.method, req.path)) {
         return res.status(403).json({ error: 'Your office login does not have access to this.', code: 'ADMIN_ONLY' });
       }
+    } else if (session.role !== 'ADMIN' && !fieldRoleMayUse(session.role, req.method, req.path)) {
+      return res.status(403).json({ error: 'Your login does not have access to this.', code: 'ADMIN_ONLY' });
     } else if (isAdminOnlyRoute(req.method, req.path) && session.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only an administrator can do this.', code: 'ADMIN_ONLY' });
     }
@@ -7223,7 +7270,14 @@ app.post('/api/customers/:id/verify-credit-override', async (req: Request, res: 
 // Create customer
 app.post('/api/customers', async (req: Request, res: Response) => {
   try {
-    const { name, companyName, phone, deliveryAddress, city, routeId, pricingTier, discountPercentage, creditLimit, latitude, longitude } = req.body;
+    const { name, companyName, phone, deliveryAddress, city, routeId, latitude, longitude } = req.body;
+    // Prices, discounts and credit limits are set by the office, not by reps in the field.
+    const createHeader = req.headers.authorization || '';
+    const createSession = createHeader.startsWith('Bearer ') ? await resolveSession(createHeader.slice(7).trim()) : null;
+    const canSetTerms = createSession?.role === 'ADMIN' || createSession?.role === 'OFFICE';
+    const pricingTier = canSetTerms ? req.body.pricingTier : undefined;
+    const discountPercentage = canSetTerms ? req.body.discountPercentage : undefined;
+    const creditLimit = canSetTerms ? req.body.creditLimit : undefined;
 
     if (!name || !phone || !deliveryAddress) {
       return res.status(400).json({ error: 'Name, Phone, and Delivery Address are required.' });
@@ -7397,6 +7451,7 @@ app.put('/api/customers/:id', async (req: Request, res: Response) => {
     // and that correction is noted, so balances cannot be quietly rewritten from an edit form.
     const header = req.headers.authorization || '';
     const session = header.startsWith('Bearer ') ? await resolveSession(header.slice(7).trim()) : null;
+    const canSetTerms = session?.role === 'ADMIN' || session?.role === 'OFFICE';
     let outstandingBalance: number | undefined;
     if (req.body.outstandingBalance !== undefined) {
       if (session?.role !== 'ADMIN') {
@@ -7420,9 +7475,9 @@ app.put('/api/customers/:id', async (req: Request, res: Response) => {
         deliveryAddress: deliveryAddress?.trim(),
         city: city?.trim(),
         routeId: routeId !== undefined ? routeId : undefined,
-        pricingTier,
-        discountPercentage: discountPercentage !== undefined ? parseFloat(discountPercentage) : undefined,
-        creditLimit: creditLimit !== undefined ? parseFloat(creditLimit) : undefined,
+        pricingTier: canSetTerms ? pricingTier : undefined,
+        discountPercentage: canSetTerms && discountPercentage !== undefined ? parseFloat(discountPercentage) : undefined,
+        creditLimit: canSetTerms && creditLimit !== undefined ? parseFloat(creditLimit) : undefined,
         outstandingBalance,
         latitude: latitude !== undefined ? (latitude !== null && !isNaN(parseFloat(latitude)) ? parseFloat(latitude) : null) : undefined,
         longitude: longitude !== undefined ? (longitude !== null && !isNaN(parseFloat(longitude)) ? parseFloat(longitude) : null) : undefined
