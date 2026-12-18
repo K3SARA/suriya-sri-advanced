@@ -546,10 +546,10 @@ export const LorrySettlement: React.FC = () => {
                   }`}
               >
                 {cashDifference < 0
-                  ? `Cash Shortage: -${formatMoney(Math.abs(cashDifference))}`
+                  ? `Cash short by ${formatMoney(Math.abs(cashDifference))}`
                   : cashDifference > 0
-                    ? `Cash Excess: +${formatMoney(cashDifference)}`
-                    : 'Exact Cash Handover ($0.00 Discrepancy)'}
+                    ? `Cash over by ${formatMoney(cashDifference)}`
+                    : 'Cash matches exactly'}
               </div>
             </div>
 

@@ -3253,6 +3253,55 @@ app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
   }
 });
 
+// Purge products, all stock, and every record that uses a product (bills, returns, payments,
+// lorry loadings, transfers, pre-orders, purchases, production). Customers, lorries, routes,
+// logins, staff/HR, suppliers, bank accounts and expenses are kept; customer and supplier
+// balances go back to zero because the bills and purchases behind them are gone.
+app.post('/api/database/wipe-products', async (_req: Request, res: Response) => {
+  try {
+    const counts = await prisma.$transaction(async (tx) => {
+      const products = await tx.product.count();
+      const orders = await tx.order.count();
+      await tx.billPaymentAllocation.deleteMany();
+      await tx.customerPayment.deleteMany();
+      await tx.customerBottleTransaction.deleteMany();
+      await tx.customerVisit.updateMany({ data: { orderId: null } });
+      await tx.preOrderItem.deleteMany();
+      await tx.preOrder.deleteMany();
+      await tx.orderReturn.deleteMany();
+      await tx.orderItem.deleteMany();
+      await tx.order.deleteMany();
+      await tx.lorryStockTransferItem.deleteMany();
+      await tx.lorryStockTransfer.deleteMany();
+      await tx.expense.updateMany({ where: { loadingId: { not: null } }, data: { loadingId: null } });
+      await tx.lorryLoadingItem.deleteMany();
+      await tx.lorryLoading.deleteMany();
+      await tx.supplierPayment.deleteMany();
+      await tx.purchaseOrderItem.deleteMany();
+      await tx.purchaseOrder.deleteMany();
+      await tx.productionRunItem.deleteMany();
+      await tx.productionRun.deleteMany();
+      await tx.recipeItem.deleteMany();
+      await tx.recipe.deleteMany();
+      await tx.lorryStock.deleteMany();
+      await tx.stockMovement.deleteMany();
+      await tx.productPriceTier.deleteMany();
+      await tx.product.deleteMany();
+      await tx.customer.updateMany({ data: { outstandingBalance: 0, returnCreditBalance: 0, emptyBottleBalance: 0 } });
+      await tx.supplier.updateMany({ data: { outstandingBalance: 0 } });
+      return { products, orders };
+    });
+
+    return res.json({
+      success: true,
+      message: `Deleted ${counts.products} products, all stock, and ${counts.orders} bills with their payments, loadings, pre-orders and purchases. Customers, lorries, routes, logins, staff, suppliers, bank accounts and expenses were kept.`
+    });
+  } catch (err: any) {
+    console.error('[Product Wipe Error]', err);
+    return res.status(500).json({ error: 'Failed to wipe products: ' + err.message });
+  }
+});
+
 // ========================================================
 // 1. INVENTORY & WAREHOUSE MANAGEMENT
 // ========================================================

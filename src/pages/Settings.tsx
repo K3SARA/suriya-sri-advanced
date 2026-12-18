@@ -57,6 +57,9 @@ export const Settings: React.FC = () => {
   const [importingBackup, setImportingBackup] = useState(false);
   const [backupSuccess, setBackupSuccess] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [showWipeModal, setShowWipeModal] = useState(false);
+  const [wipeMode, setWipeMode] = useState<'PRODUCTS' | 'ALL'>('PRODUCTS');
+  const [wipeConfirmText, setWipeConfirmText] = useState('');
 
   // Edit Lorry Modal State
   const [editingLorry, setEditingLorry] = useState<Lorry | null>(null);
@@ -300,20 +303,22 @@ export const Settings: React.FC = () => {
     }
   };
 
-  const handleWipeDatabase = async () => {
-    const typed = window.prompt(
-      '⚠️ FACTORY RESET WARNING\n\nThis will permanently delete ALL products, customers, pre-orders, sales bills, payments, bank records, lorries, routes, and expenses.\n\nAdministrator accounts (with their current passwords) will remain; all other logins are removed.\n\nType RESET to confirm:'
-    );
-    if (typed === null) return;
-    if (typed.trim().toUpperCase() !== 'RESET') {
-      setBackupError('Reset cancelled: you must type RESET to confirm.');
-      return;
-    }
+  const handleWipeDatabase = () => {
+    setWipeMode('PRODUCTS');
+    setWipeConfirmText('');
+    setShowWipeModal(true);
+  };
+
+  const runWipe = async () => {
+    if (wipeConfirmText.trim().toUpperCase() !== 'RESET') return;
+    setShowWipeModal(false);
 
     try {
       setImportingBackup(true);
       setBackupError(null);
-      const res = await BackupService.wipeDatabase();
+      const res = wipeMode === 'ALL'
+        ? await BackupService.wipeDatabase()
+        : await BackupService.wipeProducts();
 
       // Clear cached offline queues/data so the browser starts completely fresh
       const keysToKeep = new Set(['distributor_auth_user', 'distributor_font_size', 'distributor_currency', 'distributor_custom_server_url']);
@@ -1195,9 +1200,9 @@ export const Settings: React.FC = () => {
         {/* Factory Reset / Wipe All Data */}
         <div className="pt-4 border-t border-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/40 p-4 rounded-2xl border border-rose-200/70">
           <div>
-            <span className="text-xs font-bold text-rose-900 block">Reset App &amp; Wipe All Data</span>
+            <span className="text-xs font-bold text-rose-900 block">Reset App &amp; Wipe Data</span>
             <span className="text-xs text-rose-700/80">
-              Permanently deletes all customers, products, pre-orders, bills, payments, bank entries, lorries, and expenses to begin completely fresh. Keeps only the Admin login.
+              Choose to wipe only products &amp; stock, or everything. Download a backup first.
             </span>
           </div>
           <button
@@ -1207,7 +1212,7 @@ export const Settings: React.FC = () => {
             className="py-2.5 px-4 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition shrink-0 self-start sm:self-auto cursor-pointer shadow-xs disabled:opacity-50"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>{importingBackup ? 'Wiping...' : 'Wipe All Data'}</span>
+            <span>{importingBackup ? 'Wiping...' : 'Wipe Data'}</span>
           </button>
         </div>
       </div>
@@ -1404,6 +1409,82 @@ export const Settings: React.FC = () => {
       )}
 
       {/* ADD NEW ROUTE MODAL */}
+      {showWipeModal && (
+        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden animate-scaleIn border border-slate-100">
+            <div className="px-6 py-4.5 border-b border-rose-100 flex items-center justify-between bg-rose-50/60">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Wipe Data</h3>
+                  <p className="text-xs text-slate-500">This cannot be undone. Download a backup first.</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setShowWipeModal(false)} className="p-2 text-slate-500 hover:text-slate-700 rounded-xl hover:bg-slate-200/60 transition" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <p className="text-xs font-bold text-slate-700">What do you want to wipe?</p>
+
+              <label className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition ${wipeMode === 'PRODUCTS' ? 'border-rose-500 bg-rose-50/50 ring-1 ring-rose-500' : 'border-slate-200 hover:bg-slate-50'}`}>
+                <input type="radio" name="wipeMode" checked={wipeMode === 'PRODUCTS'} onChange={() => setWipeMode('PRODUCTS')} className="mt-1" />
+                <div>
+                  <div className="text-sm font-bold text-slate-900">Only products &amp; stock</div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    Deletes all products, warehouse and lorry stock, and everything that uses them: bills, returns, payments and cheques, lorry loadings, pre-orders, supplier purchases and production. Shop and supplier balances go back to zero.
+                  </div>
+                  <div className="text-xs text-emerald-700 font-semibold mt-1">
+                    Keeps: shops, lorries, routes, logins, staff, suppliers, bank accounts and expenses.
+                  </div>
+                </div>
+              </label>
+
+              <label className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition ${wipeMode === 'ALL' ? 'border-rose-500 bg-rose-50/50 ring-1 ring-rose-500' : 'border-slate-200 hover:bg-slate-50'}`}>
+                <input type="radio" name="wipeMode" checked={wipeMode === 'ALL'} onChange={() => setWipeMode('ALL')} className="mt-1" />
+                <div>
+                  <div className="text-sm font-bold text-slate-900">Everything (factory reset)</div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    Deletes all products, shops, bills, payments, bank records, lorries, routes, staff and expenses. Only Administrator logins are kept.
+                  </div>
+                </div>
+              </label>
+
+              <div className="space-y-1.5">
+                <label htmlFor="wipe-confirm" className="text-xs font-bold text-slate-700">Type RESET to confirm</label>
+                <input
+                  id="wipe-confirm"
+                  type="text"
+                  value={wipeConfirmText}
+                  onChange={e => setWipeConfirmText(e.target.value)}
+                  autoComplete="off"
+                  placeholder="RESET"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button type="button" onClick={() => setShowWipeModal(false)} className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-200/60 transition">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={runWipe}
+                disabled={wipeConfirmText.trim().toUpperCase() !== 'RESET'}
+                className="px-5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 text-white bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                {wipeMode === 'ALL' ? 'Wipe Everything' : 'Wipe Products & Stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showAddRouteModal && (
         <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden animate-scaleIn border border-slate-100">

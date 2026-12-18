@@ -381,14 +381,14 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
       {/* Clean Top App Bar */}
       <header className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-2 sticky top-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white p-1 border border-slate-200 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-white p-1 border border-slate-200 hidden sm:flex items-center justify-center shrink-0">
             <img src="/pepsi-logo.png" alt="Suriya Sri Holdings" className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-extrabold text-slate-900 leading-tight truncate">Suriya Sri Holdings</div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 truncate">
-              <Truck className="w-3 h-3 shrink-0" />
-              <span className="truncate">{user.username}</span>
+            <div className="hidden sm:block text-sm font-extrabold text-slate-900 leading-tight truncate">Suriya Sri Holdings</div>
+            <div className="flex items-center gap-1.5 text-sm sm:text-xs font-bold sm:font-semibold text-blue-700 whitespace-nowrap">
+              <Truck className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+              <span>{user.username}</span>
             </div>
           </div>
         </div>

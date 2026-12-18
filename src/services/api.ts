@@ -576,7 +576,9 @@ export const BackupService = {
   importData: (payload: any) =>
     api.post<{ success: boolean; message: string; importedCounts: Record<string, number> }>('/backup/import', payload).then(r => r.data),
   wipeDatabase: () =>
-    api.post<{ success: boolean; message: string }>('/database/wipe-all').then(r => r.data)
+    api.post<{ success: boolean; message: string }>('/database/wipe-all').then(r => r.data),
+  wipeProducts: () =>
+    api.post<{ success: boolean; message: string }>('/database/wipe-products').then(r => r.data)
 };
 
 export const HrService = {
