@@ -245,3 +245,15 @@ button:disabled[title]:not(.fixed):not(.absolute):hover::after {
 }
 
 
+
+/* Sales rep phone app: larger minimum text so it is easy to read outdoors.
+   The rep screen is built mostly with text-xs; this lifts it from ~11.6px to ~13.6px
+   at the default size, and still follows the Text size setting. */
+.rep-app .text-xs {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.rep-app .text-sm {
+  font-size: 0.95rem;
+  line-height: 1.4rem;
+}

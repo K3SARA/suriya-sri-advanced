@@ -267,6 +267,9 @@ export const CustomerService = {
     api.get<Customer[]>('/customers', { params: { search, routeId } }).then(r => r.data),
   getById: (id: string) =>
     api.get<Customer>(`/customers/${id}`).then(r => r.data),
+  /** Is this shop allowed new pre-orders / credit right now? */
+  getCreditStatus: (id: string) =>
+    api.get<{ customerId: string; isCreditBlocked: boolean; blockReason: string | null; message: string | null; outstandingBalance: number; creditLimit: number; oldestUnpaidDays: number; maxCreditDays: number }>(`/customers/${id}/credit-status`).then(r => r.data),
   create: (data: Partial<Customer>) =>
     api.post<Customer>('/customers', data).then(r => r.data),
   bulkImport: (customers: Array<{

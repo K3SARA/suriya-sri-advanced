@@ -221,7 +221,7 @@ function officeMayUse(method: string, routePath: string): boolean {
  */
 const FIELD_ROLE_ROUTES: Record<string, string[]> = {
   REP: [
-    'GET /customers', 'GET /customers/:id/pre-orders', 'GET /customers/:id/returnable-products',
+    'GET /customers', 'GET /customers/:id/credit-status', 'GET /customers/:id/pre-orders', 'GET /customers/:id/returnable-products',
     'GET /customers/:id/unpaid-bills', 'GET /lorries', 'GET /lorries/:id/route-status', 'GET /lorries/transfers',
     'GET /pre-orders/stock-availability', 'GET /products', 'GET /products/scan/:id', 'GET /orders',
     'GET /rep/attendance/today', 'GET /rep/salary-slip/current', 'GET /reps/my-targets', 'GET /routes',
@@ -485,6 +485,42 @@ function computeCustomerCreditRisk(
     isCreditBlocked,
     blockReason,
     maxCreditDays: maxAllowedDays
+  };
+}
+
+/** Credit status of one shop, with a plain message a rep can read to the shop owner. */
+async function getCustomerCreditStatus(customerId: string) {
+  const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+  if (!customer) return null;
+  const orders = await prisma.order.findMany({
+    where: { customerId, status: { not: 'CANCELLED' } },
+    select: {
+      id: true, status: true, paymentStatus: true, netTotal: true, paidAmount: true,
+      balanceAmount: true, createdAt: true, allocations: { select: { createdAt: true } }
+    }
+  });
+  const risk = computeCustomerCreditRisk(customer, orders, getSettings());
+  const owes = customer.outstandingBalance || 0;
+  const limit = customer.creditLimit || 0;
+  const reasons: string[] = [];
+  if (risk.aging.oldestUnpaidDays > risk.maxCreditDays) {
+    reasons.push(`its oldest unpaid bill is ${risk.aging.oldestUnpaidDays} days old (allowed: ${risk.maxCreditDays} days)`);
+  }
+  if (limit > 0 && owes > limit) {
+    reasons.push(`it owes Rs. ${owes.toLocaleString()}, more than its credit limit of Rs. ${limit.toLocaleString()}`);
+  }
+  const message = risk.isCreditBlocked
+    ? `${customer.name} must pay its outstanding first: ${reasons.join(' and ') || risk.blockReason}. Take a payment, then make the pre-order.`
+    : null;
+  return {
+    customerId,
+    isCreditBlocked: risk.isCreditBlocked,
+    blockReason: risk.blockReason,
+    message,
+    outstandingBalance: owes,
+    creditLimit: limit,
+    oldestUnpaidDays: risk.aging.oldestUnpaidDays,
+    maxCreditDays: risk.maxCreditDays
   };
 }
 
@@ -1664,9 +1700,43 @@ app.get('/api/supplier-portal/suppliers', async (_req: Request, res: Response) =
 });
 
 // Live Target & Achieved Progress for Mobile Sales Rep
+/**
+ * Which rep a sale counts for.
+ * A bill made from a pre-order belongs to the rep who TOOK that pre-order, even when a lorry
+ * (or another rep) delivered it. Any other bill belongs to the rep(s) working on the selling lorry.
+ */
+async function buildRepSaleMatcher() {
+  const [repUsers, fulfilledPreOrders] = await Promise.all([
+    prisma.user.findMany({ where: { role: 'REP' }, select: { id: true } }),
+    prisma.preOrder.findMany({
+      where: { status: 'FULFILLED', fulfilledOrderId: { not: null }, userId: { not: null } },
+      select: { fulfilledOrderId: true, userId: true }
+    })
+  ]);
+  const repIds = new Set(repUsers.map(r => r.id));
+  const preOrderRepByOrder = new Map<string, string>();
+  for (const po of fulfilledPreOrders) {
+    if (po.fulfilledOrderId && po.userId && repIds.has(po.userId)) preOrderRepByOrder.set(po.fulfilledOrderId, po.userId);
+  }
+  return (order: { id: string; lorryId?: string | null }, rep: { id: string; lorryId?: string | null }): boolean => {
+    const preOrderRep = preOrderRepByOrder.get(order.id);
+    if (preOrderRep) return preOrderRep === rep.id;
+    return Boolean(rep.lorryId) && order.lorryId === rep.lorryId;
+  };
+}
+
+/** Start of the current day / month in Sri Lanka time (the server itself may run in UTC). */
+function sriLankaDayAndMonthStart() {
+  const { dateStr, startOfDay } = getSriLankaNow();
+  return { startOfDay, startOfMonth: new Date(`${dateStr.slice(0, 7)}-01T00:00:00.000+05:30`) };
+}
+
 app.get('/api/reps/my-targets', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId } = req.query;
+    const { lorryId } = req.query;
+    // A rep always sees their own targets, whatever id the phone sends
+    const auth = res.locals.auth as AuthSession | undefined;
+    const userId = auth?.kind === 'user' && auth.role === 'REP' ? auth.id : req.query.userId;
 
     let targetUser: any = null;
     if (userId && typeof userId === 'string') {
@@ -1692,41 +1762,23 @@ app.get('/api/reps/my-targets', async (req: Request, res: Response) => {
     }
 
     const effectiveLorryId = (lorryId as string) || targetUser?.lorryId || null;
+    const { startOfDay, startOfMonth } = sriLankaDayAndMonthStart();
 
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-
-    const orderWhereToday: any = {
-      status: { not: 'CANCELLED' },
-      createdAt: { gte: startOfDay }
-    };
-
-    const orderWhereMonth: any = {
-      status: { not: 'CANCELLED' },
-      createdAt: { gte: startOfMonth }
-    };
-
-    if (effectiveLorryId) {
-      orderWhereToday.lorryId = effectiveLorryId;
-      orderWhereMonth.lorryId = effectiveLorryId;
-    }
-
-    const todayAgg = await prisma.order.aggregate({
-      _sum: { netTotal: true },
-      _count: { id: true },
-      where: orderWhereToday
-    });
-    const achievedToday = todayAgg._sum.netTotal || 0;
-    const todayBillsCount = todayAgg._count.id || 0;
-
-    const monthAgg = await prisma.order.aggregate({
-      _sum: { netTotal: true },
-      _count: { id: true },
-      where: orderWhereMonth
-    });
-    const achievedMonth = monthAgg._sum.netTotal || 0;
-    const monthBillsCount = monthAgg._count.id || 0;
+    // This month's bills that count for this rep: their lorry's bills plus bills made from their pre-orders
+    const [monthOrders, isRepSale] = await Promise.all([
+      prisma.order.findMany({
+        where: { status: { not: 'CANCELLED' }, createdAt: { gte: startOfMonth } },
+        select: { id: true, lorryId: true, netTotal: true, createdAt: true }
+      }),
+      buildRepSaleMatcher()
+    ]);
+    const repRef = { id: targetUser?.id || '', lorryId: effectiveLorryId };
+    const myMonthOrders = monthOrders.filter(o => isRepSale(o, repRef));
+    const myTodayOrders = myMonthOrders.filter(o => o.createdAt >= startOfDay);
+    const achievedToday = myTodayOrders.reduce((s, o) => s + (o.netTotal || 0), 0);
+    const todayBillsCount = myTodayOrders.length;
+    const achievedMonth = myMonthOrders.reduce((s, o) => s + (o.netTotal || 0), 0);
+    const monthBillsCount = myMonthOrders.length;
 
     const dailyTarget = targetUser?.dailyTarget || 20000;
     const monthlyTarget = targetUser?.monthlyTarget || 500000;
@@ -1762,72 +1814,48 @@ app.get('/api/reps/my-targets', async (req: Request, res: Response) => {
 // 0.1B SALES REP FIELD ATTENDANCE & AUTOMATIC PAYROLL
 // ========================================================
 
-// Helper to find or link Employee for a Sales Rep user
-async function getOrLinkRepEmployee(userId?: string, lorryId?: string) {
-  let employee: any = null;
+/**
+ * The rep a request is about. A rep login is always themselves: the server ignores any
+ * other userId their phone sends, so one rep can never mark or read another rep's attendance.
+ */
+function attendanceUserId(res: Response, requested?: unknown): string | undefined {
+  const auth = res.locals.auth as AuthSession | undefined;
+  if (auth?.kind === 'user' && auth.role === 'REP') return auth.id;
+  return typeof requested === 'string' && requested ? requested : undefined;
+}
+
+// Helper to find (or link / create) the HR staff record for a Sales Rep user.
+// Never falls back to the lorry's driver or to some other rep: attendance must land on the right person.
+// Pass create: false inside a database transaction (lookups only, no writes).
+async function getOrLinkRepEmployee(userId?: string, lorryId?: string, opts: { create?: boolean } = {}) {
+  const create = opts.create !== false;
 
   if (userId) {
-    employee = await prisma.employee.findFirst({
-      where: { userId }
-    });
-  }
+    const linked = await prisma.employee.findFirst({ where: { userId } });
+    if (linked) return linked;
 
-  if (!employee && lorryId) {
-    employee = await prisma.employee.findFirst({
-      where: { lorryId }
-    });
-  }
-
-  if (!employee && userId) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (user) {
-      employee = await prisma.employee.findFirst({
-        where: {
-          fullName: { contains: user.fullName }
-        }
-      });
+    if (!user) return null;
 
-      if (employee) {
-        employee = await prisma.employee.update({
-          where: { id: employee.id },
-          data: {
-            userId: user.id,
-            lorryId: user.lorryId || employee.lorryId
-          }
-        });
-      }
-    }
-  }
-
-  // Fallback: search any active sales rep employee
-  if (!employee) {
-    employee = await prisma.employee.findFirst({
-      where: {
-        designation: { contains: 'Sales' },
-        status: 'ACTIVE'
-      }
+    // An HR record with exactly this name that is not yet linked to any login (never a driver)
+    const sameName = await prisma.employee.findFirst({
+      where: { userId: null, fullName: user.fullName, NOT: { designation: { contains: 'Driver' } } }
     });
-  }
-
-  // If still none exists, auto-create an Employee for the Rep
-  if (!employee) {
-    let repName = 'Sales Rep';
-    let assignedLorryId = lorryId || null;
-    if (userId) {
-      const u = await prisma.user.findUnique({ where: { id: userId } });
-      if (u) {
-        repName = u.fullName;
-        if (!assignedLorryId) assignedLorryId = u.lorryId;
-      }
+    if (sameName) {
+      if (!create) return sameName;
+      return prisma.employee.update({
+        where: { id: sameName.id },
+        data: { userId: user.id, lorryId: sameName.lorryId || user.lorryId || lorryId || null }
+      });
     }
 
+    if (!create) return null;
     const empNum = await generateNextEmployeeNumber();
-
-    employee = await prisma.employee.create({
+    return prisma.employee.create({
       data: {
         employeeNumber: empNum,
-        fullName: repName,
-        phone: '0771234567',
+        fullName: user.fullName,
+        phone: user.phone || '0771234567',
         designation: 'Sales Rep',
         department: 'SALES_FLEET',
         employmentType: 'FULL_TIME',
@@ -1835,18 +1863,28 @@ async function getOrLinkRepEmployee(userId?: string, lorryId?: string) {
         otHourlyRate: 350,
         commissionRate: 1.5,
         allowances: 5000,
-        userId: userId || null,
-        lorryId: assignedLorryId,
+        userId: user.id,
+        lorryId: user.lorryId || lorryId || null,
         status: 'ACTIVE'
       }
     });
   }
 
-  return employee;
+  // No login known (e.g. an admin asking about a lorry): the rep assigned to that lorry, never its driver
+  if (lorryId) {
+    return prisma.employee.findFirst({
+      where: { lorryId, status: 'ACTIVE', NOT: { designation: { contains: 'Driver' } } },
+      orderBy: { employeeNumber: 'asc' }
+    });
+  }
+  return null;
 }
 
+const NO_REP_STAFF_RECORD = 'Your staff record was not found. Ask the office to add you in HR & Payroll > Staff.';
+
 // Helper: Ensure a Lorry Driver has a corresponding active Employee record
-async function getOrLinkDriverEmployee(lorryId?: string): Promise<any> {
+async function getOrLinkDriverEmployee(lorryId?: string, opts: { create?: boolean } = {}): Promise<any> {
+  const create = opts.create !== false;
   if (!lorryId) return null;
   const lorry = await prisma.lorry.findUnique({ where: { id: lorryId } });
   if (!lorry) return null;
@@ -1869,7 +1907,7 @@ async function getOrLinkDriverEmployee(lorryId?: string): Promise<any> {
         status: 'ACTIVE'
       }
     });
-    if (driverEmployee) {
+    if (driverEmployee && create) {
       driverEmployee = await prisma.employee.update({
         where: { id: driverEmployee.id },
         data: { lorryId: lorry.id }
@@ -1877,18 +1915,8 @@ async function getOrLinkDriverEmployee(lorryId?: string): Promise<any> {
     }
   }
 
-  // 3. Fallback: search any driver employee
-  if (!driverEmployee) {
-    driverEmployee = await prisma.employee.findFirst({
-      where: {
-        designation: { contains: 'Driver' },
-        status: 'ACTIVE'
-      }
-    });
-  }
-
-  // 4. Auto-create Driver Employee if still none exists
-  if (!driverEmployee) {
+  // 3. Auto-create Driver Employee if still none exists (never borrow another lorry's driver)
+  if (!driverEmployee && create) {
     const empNum = await nextSequence(prisma.employee, 'employeeNumber', 'DRV-', 3);
     driverEmployee = await prisma.employee.create({
       data: {
@@ -1951,8 +1979,10 @@ function slDateCompact(d: Date = new Date()): string {
 // 1. GET Rep Attendance Status for Today
 app.get('/api/rep/attendance/today', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId } = req.query;
-    const employee = await getOrLinkRepEmployee(userId as string, lorryId as string);
+    const { lorryId } = req.query;
+    const userId = attendanceUserId(res, req.query.userId);
+    const employee = await getOrLinkRepEmployee(userId, lorryId as string);
+    if (!employee) return res.status(404).json({ error: NO_REP_STAFF_RECORD });
 
     const { startOfDay, endOfDay } = getSriLankaNow();
 
@@ -2008,8 +2038,10 @@ app.get('/api/rep/attendance/today', async (req: Request, res: Response) => {
 // 2. POST Rep Check-In (Morning Route Departure)
 app.post('/api/rep/attendance/check-in', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId, latitude, longitude, notes } = req.body;
+    const { lorryId, latitude, longitude, notes } = req.body;
+    const userId = attendanceUserId(res, req.body.userId);
     const employee = await getOrLinkRepEmployee(userId, lorryId);
+    if (!employee) return res.status(404).json({ error: NO_REP_STAFF_RECORD });
 
     const { startOfDay, endOfDay, timeStr: checkInTime } = getSriLankaNow();
 
@@ -2114,8 +2146,10 @@ app.post('/api/rep/attendance/check-in', async (req: Request, res: Response) => 
 // 3. POST Rep Check-Out (Evening Shift End / Route Settlement)
 app.post('/api/rep/attendance/check-out', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId, latitude, longitude, notes } = req.body;
+    const { lorryId, latitude, longitude, notes } = req.body;
+    const userId = attendanceUserId(res, req.body.userId);
     const employee = await getOrLinkRepEmployee(userId, lorryId);
+    if (!employee) return res.status(404).json({ error: NO_REP_STAFF_RECORD });
 
     const { startOfDay, endOfDay, timeStr: checkOutTime } = getSriLankaNow();
 
@@ -2212,13 +2246,15 @@ app.post('/api/rep/attendance/check-out', async (req: Request, res: Response) =>
 // 4. GET Live Salary Slip & Payroll Preview for Rep
 app.get('/api/rep/salary-slip/current', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId, month: qMonth, year: qYear, role } = req.query;
+    const { lorryId, month: qMonth, year: qYear, role } = req.query;
+    const userId = attendanceUserId(res, req.query.userId);
     let employee: any;
     if (role === 'DRIVER') {
       employee = await getOrLinkDriverEmployee(lorryId as string);
     } else {
-      employee = await getOrLinkRepEmployee(userId as string, lorryId as string);
+      employee = await getOrLinkRepEmployee(userId, lorryId as string);
     }
+    if (!employee) return res.status(404).json({ error: NO_REP_STAFF_RECORD });
 
     const now = new Date();
     const month = qMonth ? parseInt(qMonth as string, 10) : (now.getMonth() + 1);
@@ -6545,7 +6581,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         const { startOfDay: startOfToday, timeStr: chkTime } = getSriLankaNow();
 
         // Auto check-in Rep
-        const repEmp = await getOrLinkRepEmployee(req.body.userId, lorryId);
+        const repEmp = await getOrLinkRepEmployee(attendanceUserId(res, req.body.userId), lorryId, { create: false });
         if (repEmp) {
           const repAtt = await tx.attendance.findFirst({
             where: { employeeId: repEmp.id, date: { gte: startOfToday } }
@@ -6569,7 +6605,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
         }
 
         // Auto check-in Driver
-        const drvEmp = await getOrLinkDriverEmployee(lorryId);
+        const drvEmp = await getOrLinkDriverEmployee(lorryId, { create: false });
         if (drvEmp) {
           const drvAtt = await tx.attendance.findFirst({
             where: { employeeId: drvEmp.id, date: { gte: startOfToday } }
@@ -9369,15 +9405,35 @@ app.get('/api/customers/:id/pre-orders', async (req: Request, res: Response) => 
 });
 
 // POST create a pre-order (Step 1: Stock-checked booking from RepBilling, BillEntry, or Admin)
+// Is this shop allowed new credit / pre-orders right now? (used by the rep app before a pre-order)
+app.get('/api/customers/:id/credit-status', async (req: Request, res: Response) => {
+  try {
+    const status = await getCustomerCreditStatus(req.params.id);
+    if (!status) return res.status(404).json({ error: 'Shop not found.' });
+    res.json(status);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/pre-orders', async (req: Request, res: Response) => {
   try {
-    const { customerId, lorryId, routeId, deliveryDate, userId, source = 'REP', discountPercentage = 0, discountAmount = 0, notes, items } = req.body;
+    const { customerId, lorryId, routeId, deliveryDate, source = 'REP', discountPercentage = 0, discountAmount = 0, notes, items } = req.body;
+    // Who took the pre-order decides whose sale it becomes once delivered: a rep login is always itself
+    const poAuth = res.locals.auth as AuthSession | undefined;
+    const userId = poAuth?.kind === 'user' && poAuth.role === 'REP' ? poAuth.id : req.body.userId;
 
     if (!customerId) {
       return res.status(400).json({ error: 'Customer is required to take a pre-order.' });
     }
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'At least one item is required for a pre-order.' });
+    }
+
+    // A shop that is credit blocked (bills too old, or over its credit limit) must pay first
+    const creditStatus = await getCustomerCreditStatus(customerId);
+    if (creditStatus?.isCreditBlocked) {
+      return res.status(403).json({ error: creditStatus.message, code: 'CREDIT_BLOCKED', creditStatus });
     }
 
     const createdPreOrder = await prisma.$transaction(async (tx) => {
@@ -10189,21 +10245,24 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
 
     // Sales Reps live performance breakdown
 
-    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const mtdOrders = await prisma.order.findMany({
-      where: {
-        createdAt: { gte: startOfMonth },
-        status: { not: 'CANCELLED' }
-      },
-      select: {
-        id: true,
-        lorryId: true,
-        netTotal: true
-      }
-    });
+    const { startOfMonth } = sriLankaDayAndMonthStart();
+    const [mtdOrders, isRepSale] = await Promise.all([
+      prisma.order.findMany({
+        where: {
+          createdAt: { gte: startOfMonth },
+          status: { not: 'CANCELLED' }
+        },
+        select: {
+          id: true,
+          lorryId: true,
+          netTotal: true
+        }
+      }),
+      buildRepSaleMatcher()
+    ]);
 
     const repLiveStatus = (reps as any[]).map((r: any) => {
-      const repOrdersToday = validOrders.filter((o: any) => o.lorryId === r.lorryId);
+      const repOrdersToday = validOrders.filter((o: any) => isRepSale(o, r));
       const todaySales = repOrdersToday.reduce((acc: number, o: any) => acc + o.netTotal, 0);
       const todayCash = repOrdersToday.reduce((acc: number, o: any) => acc + Math.min(o.netTotal, o.cashReceived || 0), 0);
       const todayCheque = repOrdersToday.filter((o: any) => o.paymentMethod === 'CHEQUE').reduce((acc: number, o: any) => acc + o.netTotal, 0);
@@ -10213,7 +10272,7 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
       }, 0);
       const todayBillsCount = repOrdersToday.length;
 
-      const repMtdOrders = (mtdOrders as any[]).filter((o: any) => o.lorryId === r.lorryId);
+      const repMtdOrders = (mtdOrders as any[]).filter((o: any) => isRepSale(o, r));
       const monthToDateSales = repMtdOrders.reduce((acc: number, o: any) => acc + o.netTotal, 0);
 
       const dailyTarget = r.dailyTarget || 20000;
@@ -10593,7 +10652,8 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
       };
     }
 
-    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    const { startOfMonth } = sriLankaDayAndMonthStart();
+    const isRepSale = await buildRepSaleMatcher();
 
     const [reps, ordersInPeriod, mtdOrders, customersInPeriod] = await Promise.all([
       prisma.user.findMany({
@@ -10642,7 +10702,7 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
 
     // Build Rep Summaries
     const repSummaries = reps.map(r => {
-      const repOrders = r.lorryId ? ordersInPeriod.filter(o => o.lorryId === r.lorryId) : [];
+      const repOrders = ordersInPeriod.filter(o => isRepSale(o, r));
       const periodSales = repOrders.reduce((sum, o) => sum + (o.netTotal || 0), 0);
       const periodCash = repOrders.reduce((sum, o) => sum + billSplit(o).cash, 0);
       const periodCheque = repOrders.reduce((sum, o) => sum + billSplit(o).cheque, 0);
@@ -10661,7 +10721,7 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
 
       const dailyAchievementPercentage = dailyTarget > 0 ? Math.round((periodSales / dailyTarget) * 100) : 0;
 
-      const repMtdOrders = mtdOrders.filter(o => o.lorryId === r.lorryId);
+      const repMtdOrders = mtdOrders.filter(o => isRepSale(o, r));
       const monthToDateSales = repMtdOrders.reduce((sum, o) => sum + (o.netTotal || 0), 0);
       const monthlyAchievementPercentage = monthlyTarget > 0 ? Math.round((monthToDateSales / monthlyTarget) * 100) : 0;
 
@@ -11541,8 +11601,9 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
     }).sort((a, b) => b.sales - a.sales);
 
     // 3. Sales Reps Leaderboard
+    const isRepSale = await buildRepSaleMatcher();
     const repsData = reps.map((rep) => {
-      const repOrders = orders.filter(o => o.lorryId === rep.lorryId);
+      const repOrders = orders.filter(o => isRepSale(o, rep));
       const achievedSales = repOrders.reduce((sum, o) => sum + o.netTotal, 0);
       const cashCollected = repOrders.filter(o => o.paymentMethod === 'CASH').reduce((sum, o) => sum + o.netTotal, 0);
       const creditIssued = repOrders.filter(o => o.paymentMethod === 'CREDIT').reduce((sum, o) => sum + o.netTotal, 0);
