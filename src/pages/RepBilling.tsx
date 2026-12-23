@@ -26,6 +26,7 @@ import {
   ChevronUp,
   RefreshCw,
   MapPin,
+  LocateFixed,
   Navigation,
   Compass,
   Sparkles,
@@ -546,8 +547,70 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       const url = `https://www.google.com/maps/dir/?api=1&destination=${customer.latitude},${customer.longitude}&travelmode=driving`;
       window.open(url, '_blank');
     } else {
-      alert(`No GPS coordinates registered for ${customer.name}. You can pin this store from the Live Fleet Map.`);
+      alert(`No location saved for ${customer.name} yet. When you are at the shop, tap "Save location".`);
     }
+  };
+
+  // Save the rep's current GPS spot as the shop's location (one tap, then one confirm)
+  const [savingLocationId, setSavingLocationId] = useState<string | null>(null);
+  const handleSaveCustomerLocation = (customer: Customer) => {
+    if (savingLocationId) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      alert('This phone cannot share its location. Turn on Location and try again.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      alert('No internet. Connect to the internet, then tap "Save location" again.');
+      return;
+    }
+    setSavingLocationId(customer.id);
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracy = Math.round(pos.coords.accuracy || 0);
+        if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) {
+          setSavingLocationId(null);
+          alert('Could not get a good GPS reading. Step outside or near a window and try again.');
+          return;
+        }
+        const hadLocation = customer.latitude != null && customer.longitude != null;
+        const accuracyNote = accuracy > 0
+          ? (accuracy > 100
+            ? `\n\nGPS is weak right now (about ${accuracy} m off). For a better pin, wait a moment or step outside, then try again.`
+            : `\n\nGPS accuracy: about ${accuracy} m.`)
+          : '';
+        const question = hadLocation
+          ? `Change the location of "${customer.name}" to where you are standing now?${accuracyNote}`
+          : `Save where you are standing now as the location of "${customer.name}"?${accuracyNote}`;
+        if (!window.confirm(question)) {
+          setSavingLocationId(null);
+          return;
+        }
+        try {
+          const updated = await CustomerService.update(customer.id, { latitude: lat, longitude: lng });
+          setCustomers(prev => prev.map(c => c.id === customer.id
+            ? { ...c, latitude: updated?.latitude ?? lat, longitude: updated?.longitude ?? lng }
+            : c));
+          setAutoCheckinToast(`📍 Location saved for "${customer.name}"`);
+          setTimeout(() => setAutoCheckinToast(null), 4000);
+          loadOptimizedRoute(undefined, { lat, lng });
+        } catch (err: any) {
+          alert(err?.response?.data?.error || 'Could not save the location. Check the internet and try again.');
+        } finally {
+          setSavingLocationId(null);
+        }
+      },
+      err => {
+        setSavingLocationId(null);
+        if (err.code === 1) {
+          alert('Location permission is off. Allow location for this app in your phone settings, then try again.');
+        } else {
+          alert('Could not get your location. Make sure Location is ON and try again.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
   };
 
   // Camera Barcode Scanner Modal State
@@ -1085,7 +1148,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       }
 
       setSyncStatusToast(
-        silent ? '↻ Updated from Admin' : '✓ App data, lorry stock & route refreshed'
+        silent ? '↻ Latest data loaded' : '✓ App data, lorry stock & route refreshed'
       );
       setTimeout(() => setSyncStatusToast(null), silent ? 2500 : 3000);
     } catch (err) {
@@ -3402,7 +3465,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 </button>
 
                 {/* Direct Actions on Selected Customer */}
-                <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100">
+                <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setShowDirectCollectionModal(true)}
@@ -3434,6 +3497,19 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   >
                     <Receipt className={`w-3.5 h-3.5 shrink-0 ${showBillOptions ? 'text-white' : 'text-blue-600'}`} />
                     <span>{cart.length > 0 ? 'Go to cart' : 'New bill'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveCustomerLocation(selectedCustomer)}
+                    disabled={savingLocationId === selectedCustomer.id}
+                    title={selectedCustomer.latitude != null ? 'Change this shop\'s location to where you are now' : 'Save where you are now as this shop\'s location'}
+                    aria-label="Save shop location"
+                    className="py-2.5 px-1 rounded-xl bg-violet-50 hover:bg-violet-100/80 active:scale-95 text-violet-800 text-xs font-bold flex flex-col items-center justify-center gap-1 leading-tight text-center border border-violet-200/80 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {savingLocationId === selectedCustomer.id
+                      ? <RefreshCw className="w-3.5 h-3.5 text-violet-600 shrink-0 animate-spin" />
+                      : <LocateFixed className="w-3.5 h-3.5 text-violet-600 shrink-0" />}
+                    <span>{savingLocationId === selectedCustomer.id ? 'Getting GPS…' : selectedCustomer.latitude != null ? 'Move location' : 'Save location'}</span>
                   </button>
                 </div>
 
