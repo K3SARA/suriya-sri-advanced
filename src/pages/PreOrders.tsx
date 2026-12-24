@@ -1,3 +1,4 @@
+import { printHtml } from '../utils/printHtml';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
@@ -295,10 +296,8 @@ export const PreOrders: React.FC = () => {
     if (morningPickingList.length === 0) return;
     const lorry = lorries.find(l => l.id === selectedLorryId);
     const totalUnits = morningPickingList.reduce((sum, i) => sum + i.qty, 0);
-    const printWin = window.open('', '_blank', 'width=850,height=950');
-    if (!printWin) return;
 
-    printWin.document.write(`
+    printHtml(`
       <html>
         <head>
           <title>Morning Lorry Load Summary - ${lorry?.vehicleNumber || 'Lorry'}</title>
@@ -377,17 +376,10 @@ export const PreOrders: React.FC = () => {
         </body>
       </html>
     `);
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(() => {
-      printWin.print();
-    }, 250);
   };
 
   const handlePrintItemSummary = () => {
     if (itemWiseSummary.length === 0) return;
-    const printWin = window.open('', '_blank', 'width=900,height=720');
-    if (!printWin) return;
 
     const selectedRouteName =
       routeFilter === 'ALL'
@@ -413,7 +405,7 @@ export const PreOrders: React.FC = () => {
       )
       .join('');
 
-    printWin.document.write(`
+    printHtml(`
       <!DOCTYPE html>
       <html>
         <head>
@@ -470,22 +462,15 @@ export const PreOrders: React.FC = () => {
         </body>
       </html>
     `);
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(() => {
-      printWin.print();
-    }, 250);
   };
 
   const handlePrintPreOrderA4 = (po: PreOrder) => {
-    const printWin = window.open('', '_blank', 'width=850,height=1050');
-    if (!printWin) return;
 
     const itemsSubtotal = po.items.reduce((s, it) => s + Number(it.lineTotal || 0), 0);
     const billDisc = Number(po.discountAmount || 0);
     const netTotal = Math.max(0, itemsSubtotal - billDisc);
 
-    printWin.document.write(`
+    printHtml(`
       <html>
         <head>
           <title>Pre-Order Bill - ${po.preOrderNumber}</title>
@@ -506,7 +491,9 @@ export const PreOrders: React.FC = () => {
             .field-val { flex: 1; border-bottom: 1px dotted #64748b; padding-bottom: 2px; font-weight: 600; }
             .field-val.solid { border-bottom: 1px solid #475569; font-weight: 800; }
             table { width: 100%; border-collapse: collapse; border: 1px solid #1e293b; margin-bottom: 14px; }
-            th, td { border-right: 1px solid #1e293b; border-bottom: 1px solid #cbd5e1; padding: 7px 10px; font-size: 11.5px; }
+            th, td { border-right: 1px solid #1e293b; border-bottom: 1px solid #cbd5e1; padding: 3px 8px; font-size: 11.5px; line-height: 1.25; }
+            th { padding: 5px 8px; }
+            tr { page-break-inside: avoid; }
             th { border-bottom: 1px solid #1e293b; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #fff; }
             td:last-child, th:last-child { border-right: none; }
             .qty { text-align: center; font-weight: bold; color: #881337; }
@@ -554,7 +541,7 @@ export const PreOrders: React.FC = () => {
           <table>
             <thead>
               <tr>
-                <th style="text-align:left;">ITEM CODE</th>
+                <th style="text-align:left;">ITEM</th>
                 <th class="center">QTY</th>
                 <th class="center">BILLING PRICE</th>
                 <th class="center">ITEM DISCOUNT</th>
@@ -564,7 +551,7 @@ export const PreOrders: React.FC = () => {
             <tbody>
               ${po.items.map(item => `
                 <tr>
-                  <td><strong>${item.product?.sku || item.product?.name || 'ITEM'}</strong><br/><span style="font-size:10px;color:#475569;">${item.product?.name || ''}</span></td>
+                  <td><strong>${item.product?.name || 'Item'}</strong></td>
                   <td class="qty">${item.quantity} ${item.product?.unit || 'Units'}</td>
                   <td class="center">${Number(item.unitPrice || 0).toFixed(2)}</td>
                   <td class="center">${Number(item.discountAmount || 0).toFixed(2)}</td>
@@ -606,11 +593,6 @@ export const PreOrders: React.FC = () => {
         </body>
       </html>
     `);
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(() => {
-      printWin.print();
-    }, 250);
   };
 
   const handleLoadLorry = async () => {

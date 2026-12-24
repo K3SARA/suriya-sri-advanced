@@ -223,7 +223,7 @@ const FIELD_ROLE_ROUTES: Record<string, string[]> = {
   REP: [
     'GET /customers', 'GET /customers/:id/credit-status', 'GET /customers/:id/pre-orders', 'GET /customers/:id/returnable-products',
     'GET /customers/:id/unpaid-bills', 'GET /lorries', 'GET /lorries/:id/route-status', 'GET /lorries/transfers',
-    'GET /pre-orders/stock-availability', 'GET /products', 'GET /products/scan/:id', 'GET /orders',
+    'GET /pre-orders', 'GET /pre-orders/stock-availability', 'GET /products', 'GET /products/scan/:id', 'GET /orders',
     'GET /rep/attendance/today', 'GET /rep/salary-slip/current', 'GET /reps/my-targets', 'GET /routes',
     'GET /routes/:id/optimized', 'GET /settings',
     'POST /customers', 'POST /customers/:id/payments', 'POST /customers/:id/verify-credit-override',
@@ -9256,6 +9256,11 @@ app.get('/api/pre-orders', async (req: Request, res: Response) => {
     const { status, customerId, routeId, search } = req.query;
 
     const where: any = {};
+    // A sales rep only ever sees the pre-orders they took themselves
+    const auth = res.locals.auth as AuthSession | undefined;
+    if (auth?.kind === 'user' && auth.role === 'REP') {
+      where.userId = auth.id;
+    }
     if (status && status !== 'ALL') {
       where.status = status as string;
     }

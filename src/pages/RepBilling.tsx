@@ -1,3 +1,4 @@
+import { printHtml } from '../utils/printHtml';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users,
@@ -11,6 +12,8 @@ import {
   Trash2,
   Printer,
   Truck,
+  ClipboardList,
+  Store,
   CreditCard,
   LogOut,
   Check,
@@ -156,6 +159,9 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   // Pre-orders are the main job at a shop; bill options open only when the rep taps "New bill"
   const [showBillOptions, setShowBillOptions] = useState<boolean>(false);
   useEffect(() => { setShowBillOptions(false); }, [selectedCustomerId]);
+  // The shop's waiting pre-orders stay folded away until the rep asks to see them
+  const [showShopPreOrders, setShowShopPreOrders] = useState<boolean>(false);
+  useEffect(() => { setShowShopPreOrders(false); }, [selectedCustomerId]);
   const [customerUnpaidBills, setCustomerUnpaidBills] = useState<Order[]>([]);
   const [settlePrevAmount, setSettlePrevAmount] = useState<string>('');
   const [collectPrevBill, setCollectPrevBill] = useState<boolean>(false);
@@ -207,6 +213,29 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
   // Shift Hub (•••) Modal State (Apple iOS Style)
   const [showShiftHubModal, setShowShiftHubModal] = useState<boolean>(false);
+
+  // "My pre-orders": every pre-order this rep took, and where each one is now
+  type MyPreOrderTab = 'PENDING' | 'LOADED' | 'FULFILLED' | 'CANCELLED' | 'ALL';
+  const [showMyPreOrders, setShowMyPreOrders] = useState<boolean>(false);
+  const [myPreOrders, setMyPreOrders] = useState<PreOrder[]>([]);
+  const [loadingMyPreOrders, setLoadingMyPreOrders] = useState<boolean>(false);
+  const [myPreOrdersError, setMyPreOrdersError] = useState<string | null>(null);
+  const [myPreOrdersTab, setMyPreOrdersTab] = useState<MyPreOrderTab>('PENDING');
+  const [myPreOrdersSearch, setMyPreOrdersSearch] = useState<string>('');
+  const [openMyPreOrderId, setOpenMyPreOrderId] = useState<string | null>(null);
+  const loadMyPreOrders = async () => {
+    setLoadingMyPreOrders(true);
+    setMyPreOrdersError(null);
+    try {
+      const list = await PreOrderService.getAll({ status: 'ALL' });
+      // Office users see everyone's list on the server; in the rep app keep only this user's own
+      setMyPreOrders(user?.role === 'REP' ? list : list.filter(po => po.userId === user?.id));
+    } catch (err: any) {
+      setMyPreOrdersError(err?.response?.data?.error || 'Could not load your pre-orders. Check the internet and try again.');
+    } finally {
+      setLoadingMyPreOrders(false);
+    }
+  };
   const [showFontSizeModal, setShowFontSizeModal] = useState<boolean>(false);
 
   // Add Customer Modal State
@@ -1282,11 +1311,6 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
   // Print Stock Sheet for Lorry
   const handlePrintStock = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      executeSystemPrint();
-      return;
-    }
     const html = `
       <!DOCTYPE html>
       <html>
@@ -1350,8 +1374,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
         </body>
       </html>
     `;
-    printWindow.document.write(html);
-    printWindow.document.close();
+    printHtml(html);
   };
 
   const selectedCustomer = useMemo(() => {
@@ -2667,7 +2690,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   }
 
   return (
-    <div className={`rep-app min-h-[100dvh] w-full flex flex-col bg-[#F8FAFC] text-slate-900 select-none`}>
+    <div className={`rep-app min-h-[100dvh] w-full flex flex-col bg-slate-200 text-slate-900 select-none`}>
       {/* 1. SINGLE UNIFIED SLIM HEADER (APPLE iOS MINIMAL STYLE) */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 sm:px-5 py-2.5 flex items-center justify-between shadow-2xs">
         {/* Left: Rep Identity & Route + Tap-to-toggle GPS Beacon Pill */}
@@ -3513,21 +3536,23 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   </button>
                 </div>
 
-                {/* Pending Pre-Orders Alert Card */}
+                {/* This shop's waiting pre-orders: one small button, opens to show them */}
                 {customerPreOrders.length > 0 && (
-                  <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl space-y-2 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-indigo-600" />
-                        <span className="text-xs font-bold text-indigo-950">
-                          Pending Pre-Orders ({customerPreOrders.length})
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-full">
-                        Advance Bookings
-                      </span>
-                    </div>
-
+                  <button
+                    type="button"
+                    onClick={() => setShowShopPreOrders(prev => !prev)}
+                    aria-expanded={showShopPreOrders}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99] cursor-pointer ${showShopPreOrders ? 'bg-indigo-100 border-indigo-300 text-indigo-900' : 'bg-indigo-50/70 border-indigo-200/80 text-indigo-800 hover:bg-indigo-100/70'}`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-indigo-600" />
+                      {showShopPreOrders ? 'Hide pre-orders' : `See pre-orders (${customerPreOrders.length} waiting)`}
+                    </span>
+                    {showShopPreOrders ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
+                  </button>
+                )}
+                {customerPreOrders.length > 0 && showShopPreOrders && (
+                  <div className="p-2 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl animate-fadeIn">
                     <div className="space-y-1.5">
                       {customerPreOrders.map(po => (
                         <div key={po.id} className="bg-white p-2.5 rounded-xl border border-indigo-100/90 shadow-2xs space-y-1">
@@ -5677,6 +5702,185 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       )}
 
       {/* SMART ROUTE & SKIPPED SHOPS AUDIT MODAL */}
+      {showMyPreOrders && (() => {
+        const tabs: { key: MyPreOrderTab; label: string }[] = [
+          { key: 'PENDING', label: 'Waiting' },
+          { key: 'LOADED', label: 'On lorry' },
+          { key: 'FULFILLED', label: 'Delivered' },
+          { key: 'CANCELLED', label: 'Cancelled' },
+          { key: 'ALL', label: 'All' }
+        ];
+        const statusLook: Record<string, { label: string; cls: string }> = {
+          PENDING: { label: 'Waiting to load', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+          LOADED: { label: 'On the lorry', cls: 'bg-blue-100 text-blue-800 border-blue-200' },
+          FULFILLED: { label: 'Delivered', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+          CANCELLED: { label: 'Cancelled', cls: 'bg-slate-200 text-slate-700 border-slate-300' }
+        };
+        const q = myPreOrdersSearch.trim().toLowerCase();
+        const searched = q
+          ? myPreOrders.filter(po => po.customer?.name?.toLowerCase().includes(q) || po.preOrderNumber?.toLowerCase().includes(q))
+          : myPreOrders;
+        const countOf = (k: MyPreOrderTab) => k === 'ALL' ? searched.length : searched.filter(po => po.status === k).length;
+        const shown = myPreOrdersTab === 'ALL' ? searched : searched.filter(po => po.status === myPreOrdersTab);
+        const shownValue = shown.reduce((s, po) => s + (po.totalEstimatedValue || 0), 0);
+        const fmtDate = (d?: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="rep-app bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[92vh] sm:h-[85vh] animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
+              {/* Header */}
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-slate-900 leading-tight">My pre-orders</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Pre-orders you took</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={loadMyPreOrders}
+                    disabled={loadingMyPreOrders}
+                    className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer disabled:opacity-60"
+                    aria-label="Reload"
+                    title="Reload"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${loadingMyPreOrders ? 'animate-spin' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMyPreOrders(false)}
+                    className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-base font-bold transition cursor-pointer"
+                    aria-label="Close"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* Search + tabs */}
+              <div className="px-4 pt-3 pb-2 space-y-2.5 border-b border-slate-100">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={myPreOrdersSearch}
+                    onChange={e => setMyPreOrdersSearch(e.target.value)}
+                    placeholder="Search shop name"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {tabs.map(t => {
+                    const active = myPreOrdersTab === t.key;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => { setMyPreOrdersTab(t.key); setOpenMyPreOrderId(null); }}
+                        className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}
+                      >
+                        {t.label} <span className={active ? 'text-indigo-100' : 'text-slate-400'}>{countOf(t.key)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* List */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/60">
+                {loadingMyPreOrders && myPreOrders.length === 0 ? (
+                  <div className="py-16 flex flex-col items-center gap-3 text-slate-500">
+                    <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                    <span className="text-sm font-semibold">Loading your pre-orders…</span>
+                  </div>
+                ) : myPreOrdersError ? (
+                  <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold space-y-3">
+                    <p>{myPreOrdersError}</p>
+                    <button type="button" onClick={loadMyPreOrders} className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer">Try again</button>
+                  </div>
+                ) : shown.length === 0 ? (
+                  <div className="py-16 text-center text-sm text-slate-500 font-semibold">
+                    {q ? 'No pre-orders match this shop name.' : myPreOrdersTab === 'PENDING' ? 'No pre-orders waiting to load.' : 'Nothing here yet.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs text-slate-600 font-semibold px-0.5">
+                      <span>{shown.length} pre-order{shown.length === 1 ? '' : 's'}</span>
+                      <span>Total {formatMoney(shownValue)}</span>
+                    </div>
+                    {shown.map(po => {
+                      const look = statusLook[po.status] || statusLook.PENDING;
+                      const isOpen = openMyPreOrderId === po.id;
+                      const units = po.totalItemsCount ?? po.items.reduce((s, i) => s + i.quantity, 0);
+                      return (
+                        <div key={po.id} className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOpenMyPreOrderId(isOpen ? null : po.id)}
+                            className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <span className="block text-base font-bold text-slate-900 leading-snug break-words">{po.customer?.name || 'Shop'}</span>
+                              <span className="block text-xs text-slate-500">
+                                {fmtDate(po.createdAt)} • {po.items.length} item{po.items.length === 1 ? '' : 's'} ({units} units)
+                              </span>
+                              <span className={`inline-block text-xs font-bold px-2 py-0.5 rounded-lg border ${look.cls}`}>
+                                {look.label}{po.status === 'FULFILLED' && po.fulfilledAt ? ` • ${fmtDate(po.fulfilledAt)}` : ''}
+                              </span>
+                            </div>
+                            <div className="shrink-0 text-right space-y-1">
+                              <span className="block text-sm font-bold text-slate-900">{formatMoney(po.totalEstimatedValue || 0)}</span>
+                              {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400 ml-auto" /> : <ChevronDown className="w-4 h-4 text-slate-400 ml-auto" />}
+                            </div>
+                          </button>
+                          {isOpen && (
+                            <div className="px-3.5 pb-3.5 space-y-2.5 border-t border-slate-100 pt-2.5">
+                              <div className="flex items-center justify-between text-xs text-slate-500">
+                                <span className="font-mono">{po.preOrderNumber}</span>
+                                {po.lorry?.vehicleNumber && <span>Lorry {po.lorry.vehicleNumber}</span>}
+                              </div>
+                              <div className="divide-y divide-slate-100">
+                                {po.items.map(item => (
+                                  <div key={item.id} className="py-1.5 flex items-center justify-between gap-2 text-sm">
+                                    <span className="min-w-0 text-slate-800 font-semibold break-words">{item.product?.name}</span>
+                                    <span className="shrink-0 text-xs font-bold text-slate-700 text-right">
+                                      {po.status === 'FULFILLED' && item.deliveredQty != null && item.deliveredQty !== item.quantity
+                                        ? <>Wanted {item.quantity} • Got {item.deliveredQty}</>
+                                        : <>× {item.quantity}</>}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              {po.notes && <p className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2">Note: {po.notes}</p>}
+                              {po.status !== 'CANCELLED' && po.status !== 'FULFILLED' && customers.some(c => c.id === po.customerId) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCustomerId(po.customerId);
+                                    setCurrentStep(1);
+                                    setShowMyPreOrders(false);
+                                  }}
+                                  className="w-full py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Store className="w-4 h-4" /> Open this shop
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {showSkippedModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95">
@@ -5995,6 +6199,32 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
               {/* Navigation & Operational Hub Action List */}
               <div className="space-y-2">
+
+                {/* 0a. My pre-orders */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShiftHubModal(false);
+                    setMyPreOrdersSearch('');
+                    setOpenMyPreOrderId(null);
+                    setShowMyPreOrders(true);
+                    loadMyPreOrders();
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50 transition flex items-center justify-between text-left group shadow-2xs cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                      <ClipboardList className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-slate-800">My pre-orders</span>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        See the pre-orders you took and if they are delivered
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-indigo-600 transition" />
+                </button>
 
                 {/* 0b. Exchange Stock with Another Lorry */}
                 <button

@@ -1,3 +1,4 @@
+import { printHtml } from '../utils/printHtml';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ArrowLeftRight,
@@ -280,8 +281,6 @@ export const LorryStockExchangeModal: React.FC<LorryStockExchangeModalProps> = (
   };
 
   const handlePrintSlip = (transferNumber: string) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
     const html = `
       <!DOCTYPE html>
       <html>
@@ -326,8 +325,7 @@ export const LorryStockExchangeModal: React.FC<LorryStockExchangeModalProps> = (
         </body>
       </html>
     `;
-    printWindow.document.write(html);
-    printWindow.document.close();
+    printHtml(html);
   };
 
   const handleResetForNew = () => {

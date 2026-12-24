@@ -124,7 +124,11 @@ export const MapView: React.FC<MapViewProps> = ({
   const [showUnpinnedDrawer, setShowUnpinnedDrawer] = useState<boolean>(false);
 
   // 1. Fetch Fleet Data
+  const fleetLoadingRef = useRef<boolean>(false);
   const loadFleetData = useCallback(async (isSilent = false) => {
+    // Background refreshes wait for the previous one to finish
+    if (isSilent && fleetLoadingRef.current) return;
+    fleetLoadingRef.current = true;
     if (!isSilent) setLoading(true);
     try {
       const fleet = await MapService.getFleetData(selectedRouteId);
@@ -135,6 +139,7 @@ export const MapView: React.FC<MapViewProps> = ({
       console.error('[MapView] Failed to load fleet map data:', err);
       if (!isSilent) setError('Failed to load fleet map data. Please check your connection.');
     } finally {
+      fleetLoadingRef.current = false;
       if (!isSilent) setLoading(false);
     }
   }, [selectedRouteId]);
@@ -143,14 +148,21 @@ export const MapView: React.FC<MapViewProps> = ({
     loadFleetData();
   }, [loadFleetData]);
 
-  // Auto-refresh interval (every 15s to catch live driver pings)
+  // Auto-refresh every 15s to catch live driver pings, only while the map is on screen
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !isVisible) return;
     const interval = setInterval(() => {
-      loadFleetData(true);
+      if (document.visibilityState === 'visible') loadFleetData(true);
     }, 15000);
     return () => clearInterval(interval);
-  }, [autoRefresh, loadFleetData]);
+  }, [autoRefresh, isVisible, loadFleetData]);
+
+  // Coming back to the map: show fresh positions straight away
+  const wasVisibleRef = useRef<boolean>(isVisible);
+  useEffect(() => {
+    if (isVisible && !wasVisibleRef.current) loadFleetData(true);
+    wasVisibleRef.current = isVisible;
+  }, [isVisible, loadFleetData]);
 
   // 2. Initialize Leaflet Map
   useEffect(() => {

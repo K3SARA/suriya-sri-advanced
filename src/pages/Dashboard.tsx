@@ -47,8 +47,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [dateRange, setDateRange] = useState<{ from?: string; to?: string }>({});
 
   const activeRangeRef = useRef<{ from?: string; to?: string }>({});
+  // One load at a time: a slow reply must not pile up more requests behind it
+  const fetchingRef = useRef<boolean>(false);
 
-  const fetchStats = async (from?: string, to?: string) => {
+  const fetchStats = async (from?: string, to?: string, background = false) => {
+    if (background && (fetchingRef.current || document.visibilityState !== 'visible')) return;
+    fetchingRef.current = true;
     try {
       const [data, pos] = await Promise.all([
         ReportService.getDashboardStats(from, to),
@@ -59,6 +63,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     } catch (err) {
       console.error('Failed to load dashboard metrics', err);
     } finally {
+      fetchingRef.current = false;
       setLoading(false);
     }
   };
@@ -67,10 +72,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     fetchStats(dateRange.from, dateRange.to);
     activeRangeRef.current = dateRange;
 
-    // Periodic sync
+    // Keep the numbers fresh while the dashboard is on screen (skipped when the browser tab is in the background)
     const interval = setInterval(() => {
-      fetchStats(activeRangeRef.current.from, activeRangeRef.current.to);
-    }, 12000);
+      fetchStats(activeRangeRef.current.from, activeRangeRef.current.to, true);
+    }, 15000);
     return () => clearInterval(interval);
   }, [dateRange]);
 
