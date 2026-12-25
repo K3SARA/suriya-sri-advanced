@@ -97,6 +97,8 @@ export const PreOrders: React.FC = () => {
   const canEditConfirmed = ['ADMIN', 'OFFICE'].includes(storedUserRole() || '');
   // Loaded pre-orders: how much of each product the lorry can give this order (null while loading)
   const [editLorryLimits, setEditLorryLimits] = useState<Record<string, number> | null>(null);
+  // Where those units are: on the lorry, or free in the warehouse (loaded onto the lorry when saved)
+  const [editStockSplit, setEditStockSplit] = useState<{ lorry: Record<string, number>; warehouse: Record<string, number> }>({ lorry: {}, warehouse: {} });
 
   // Step 1 Create Form State
   const [formCustomerId, setFormCustomerId] = useState<string>('');
@@ -319,6 +321,7 @@ export const PreOrders: React.FC = () => {
           return;
         }
         setEditLorryLimits(r.limits);
+        setEditStockSplit({ lorry: r.lorry || {}, warehouse: r.warehouse || {} });
       } catch (err: any) {
         showToast('error', err.response?.data?.error || 'Could not read the lorry stock.');
         return;
@@ -329,7 +332,10 @@ export const PreOrders: React.FC = () => {
     setEditTarget(po);
     if (po.status === 'LOADED') {
       PreOrderService.editLimits(po.id)
-        .then(r => setEditLorryLimits(r.limits))
+        .then(r => {
+          setEditLorryLimits(r.limits);
+          setEditStockSplit({ lorry: r.lorry || {}, warehouse: r.warehouse || {} });
+        })
         .catch(err => showToast('error', err.response?.data?.error || 'Could not read the lorry stock.'));
     }
     // A confirmed pre-order starts from what was delivered (rejected items already went back)
@@ -387,7 +393,7 @@ export const PreOrders: React.FC = () => {
       if (qty <= 0) return showToast('error', `Enter a quantity of at least 1 for ${l.name}, or remove it.`);
       const max = editMaxQty(l.productId);
       if (qty > max) return showToast('error', editTarget.status !== 'PENDING'
-        ? `Only ${max} ${l.unit} of ${l.name} are on the lorry for this order.`
+        ? `Only ${max} ${l.unit} of ${l.name} are available (lorry and warehouse together).`
         : `Only ${max} ${l.unit} of ${l.name} can be pre-ordered.`);
       if ((parseFloat(l.unitPrice) || 0) < 0) return showToast('error', `The price for ${l.name} cannot be below zero.`);
     }
@@ -1709,12 +1715,12 @@ export const PreOrders: React.FC = () => {
                 </p>
                 {editTarget.status === 'FULFILLED' && (
                   <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 mt-1.5">
-                    Already delivered and billed. Saving cancels its bill (stock back on lorry {editTarget.lorry?.vehicleNumber || ''}, payment undone) and puts it back in "Awaiting Evening Check". Then confirm it again to make the new bill. Fewer bottles than delivered go back to warehouse stock.
+                    Already delivered and billed. Saving cancels its bill (stock back on lorry {editTarget.lorry?.vehicleNumber || ''}, payment undone) and puts it back in "Awaiting Evening Check". Then confirm it again to make the new bill. Fewer bottles than delivered go back to warehouse stock; extra bottles come from the lorry first, then from the warehouse.
                   </p>
                 )}
                 {editTarget.status === 'LOADED' && (
                   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mt-1.5">
-                    Already on lorry {editTarget.lorry?.vehicleNumber || ''}. Max is what the lorry has for this order. If you lower a quantity or remove an item, those bottles go back to warehouse stock when you save.
+                    Already on lorry {editTarget.lorry?.vehicleNumber || ''}. Extra bottles come from the lorry first, then from warehouse stock (loaded onto the lorry when you save). If you lower a quantity or remove an item, those bottles go back to warehouse stock.
                   </p>
                 )}
               </div>
@@ -1748,8 +1754,15 @@ export const PreOrders: React.FC = () => {
                         <td className="py-2 px-4">
                           <div className="font-semibold text-slate-900">{l.name}</div>
                           <div className={`text-xs ${tooMany ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>
-                            {editTarget.status === 'LOADED' && editLorryLimits === null ? 'Checking lorry…' : `Max ${max} ${l.unit}${editTarget.status !== 'PENDING' ? ' on lorry' : ''}`}
+                            {editTarget.status === 'LOADED' && editLorryLimits === null
+                              ? 'Checking lorry…'
+                              : editTarget.status !== 'PENDING'
+                                ? `Max ${max} (${editStockSplit.lorry[l.productId] || 0} lorry + ${editStockSplit.warehouse[l.productId] || 0} warehouse)`
+                                : `Max ${max} ${l.unit}`}
                           </div>
+                          {editTarget.status !== 'PENDING' && qty > (editStockSplit.lorry[l.productId] || 0) && qty <= max && (
+                            <div className="text-xs text-blue-700 font-semibold">{qty - (editStockSplit.lorry[l.productId] || 0)} from warehouse</div>
+                          )}
                           {editTarget.status !== 'PENDING' && (() => {
                             const was = editTarget.items.filter(i => i.productId === l.productId)
                               .reduce((s, i) => s + (editTarget.status === 'FULFILLED' ? (i.deliveredQty || 0) : i.quantity), 0);
@@ -1793,27 +1806,49 @@ export const PreOrders: React.FC = () => {
               </table>
 
               {/* Add an item */}
-              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row gap-2">
-                <select value={editAddProductId} onChange={e => setEditAddProductId(e.target.value)}
-                  className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
-                  <option value="">Add another item...</option>
-                  {products
-                    .filter(p => !editLines.some(l => l.productId === p.id) && editMaxQty(p.id) > 0)
-                    .map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} {editTarget.status !== 'PENDING' ? 'on lorry' : 'free'})</option>
-                    ))}
-                </select>
-                <button type="button" disabled={!editAddProductId}
-                  onClick={() => {
-                    const p = products.find(x => x.id === editAddProductId);
-                    if (!p) return;
-                    setEditLines(prev => [...prev, { productId: p.id, name: p.name, unit: p.unit || 'Units', quantity: '1', unitPrice: String(p.unitPrice || 0), discPct: '', discAmt: '' }]);
-                    setEditAddProductId('');
-                  }}
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40">
-                  <Plus className="w-3.5 h-3.5" /> Add item
-                </button>
-              </div>
+              {(() => {
+                const fromLorry = editTarget.status !== 'PENDING';
+                const notInBill = products.filter(p => !p.isRawMaterial && !editLines.some(l => l.productId === p.id));
+                const canAdd = notInBill.filter(p => editMaxQty(p.id) > 0);
+                const cannotAdd = notInBill.filter(p => editMaxQty(p.id) <= 0);
+                return (
+                  <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Plus className="w-4 h-4 text-slate-500 shrink-0" />
+                      <select value={editAddProductId}
+                        onChange={e => {
+                          // Picking an item adds it straight away
+                          const p = products.find(x => x.id === e.target.value);
+                          if (!p || editMaxQty(p.id) <= 0) return;
+                          setEditLines(prev => [...prev, { productId: p.id, name: p.name, unit: p.unit || 'Units', quantity: '1', unitPrice: String(p.unitPrice || 0), discPct: '', discAmt: '' }]);
+                          setEditAddProductId('');
+                        }}
+                        className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                        <option value="">{canAdd.length > 0 ? `Add another item (${canAdd.length} available)...` : 'Add another item...'}</option>
+                        {canAdd.map(p => (
+                          <option key={p.id} value={p.id}>{p.name} ({fromLorry
+                            ? `${editStockSplit.lorry[p.id] || 0} on lorry, ${editStockSplit.warehouse[p.id] || 0} in warehouse`
+                            : `${editMaxQty(p.id)} ${p.unit} free`})</option>
+                        ))}
+                        {cannotAdd.length > 0 && (
+                          <optgroup label="Out of stock">
+                            {cannotAdd.map(p => (
+                              <option key={p.id} value={p.id} disabled>{p.name} (no stock)</option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+                    {canAdd.length === 0 && (
+                      <p className="text-xs text-amber-800">
+                        {fromLorry
+                          ? `No other item has stock on lorry ${editTarget.lorry?.vehicleNumber || ''} or in the warehouse right now.`
+                          : 'No other item has free stock in the warehouse right now.'}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Delivery date and note */}
               <div className="px-4 py-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">

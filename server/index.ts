@@ -9800,7 +9800,7 @@ function buildPreOrderLines(
     const availableStock = Math.max(0, p.currentStock - alreadyReserved);
     if (quantity > availableStock) {
       throw new Error(stockPlace === 'lorry'
-        ? `Not enough "${p.name}" on the lorry. This order can take up to ${availableStock} ${p.unit}, requested: ${quantity}.`
+        ? `Not enough "${p.name}" on the lorry and in the warehouse. This order can take up to ${availableStock} ${p.unit}, requested: ${quantity}.`
         : `Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
     }
     // Track cumulative reservation within the same order
@@ -9967,6 +9967,82 @@ async function returnReducedPreOrderUnits(
   }
 }
 
+// What a pre-order on a lorry can still take of each product: the lorry's units not held by other
+// loaded pre-orders on it, plus warehouse stock not held by waiting pre-orders. Units taken from the
+// warehouse are loaded onto the lorry when the edit is saved (topUpLorryFromWarehouse).
+async function lorryEditAvailability(db: any, po: { id: string; lorryId: string | null }, productIds?: string[]) {
+  const pf = productIds ? { productId: { in: productIds } } : {};
+  const [lorryRows, otherLoaded, products, pending] = await Promise.all([
+    db.lorryStock.findMany({ where: { lorryId: po.lorryId, ...pf } }),
+    db.preOrderItem.findMany({
+      where: { ...pf, preOrder: { status: 'LOADED', lorryId: po.lorryId, id: { not: po.id } } },
+      select: { productId: true, quantity: true }
+    }),
+    db.product.findMany({ where: productIds ? { id: { in: productIds } } : { isRawMaterial: false } }),
+    db.preOrderItem.findMany({
+      where: { ...pf, preOrder: { status: 'PENDING', id: { not: po.id } } },
+      select: { productId: true, quantity: true }
+    })
+  ]);
+  const held = new Map<string, number>();
+  for (const pi of otherLoaded) held.set(pi.productId, (held.get(pi.productId) || 0) + pi.quantity);
+  const reserved = new Map<string, number>();
+  for (const pi of pending) reserved.set(pi.productId, (reserved.get(pi.productId) || 0) + pi.quantity);
+  const lorry: Record<string, number> = {};
+  const warehouse: Record<string, number> = {};
+  for (const r of lorryRows) lorry[r.productId] = Math.max(0, r.quantity - (held.get(r.productId) || 0));
+  for (const p of products) warehouse[p.id] = Math.max(0, (p.currentStock || 0) - (reserved.get(p.id) || 0));
+  return { lorry, warehouse, products };
+}
+
+// After an edit: any line needing more than its lorry can give is topped up from the warehouse,
+// recorded as an extra load on that lorry's trip, so the day-end settlement still balances.
+async function topUpLorryFromWarehouse(
+  tx: any,
+  po: { id: string; lorryId: string | null; loadingId: string | null; preOrderNumber: string },
+  lines: { productId: string; quantity: number }[]
+) {
+  if (!po.lorryId || lines.length === 0) return;
+  const avail = await lorryEditAvailability(tx, po, lines.map(l => l.productId));
+  const lorry = await tx.lorry.findUnique({ where: { id: po.lorryId } });
+  for (const line of lines) {
+    const fromLorry = avail.lorry[line.productId] || 0;
+    const shortfall = line.quantity - fromLorry;
+    if (shortfall <= 0) continue;
+    const prod = avail.products.find((p: any) => p.id === line.productId);
+    if ((avail.warehouse[line.productId] || 0) < shortfall) {
+      throw new Error(`Not enough "${prod?.name || 'item'}": ${fromLorry} on the lorry and ${avail.warehouse[line.productId] || 0} free in the warehouse, but ${line.quantity} needed.`);
+    }
+    await tx.product.update({ where: { id: line.productId }, data: { currentStock: { decrement: shortfall } } });
+    await tx.lorryStock.upsert({
+      where: { lorryId_productId: { lorryId: po.lorryId, productId: line.productId } },
+      update: { quantity: { increment: shortfall } },
+      create: { lorryId: po.lorryId, productId: line.productId, quantity: shortfall, freeQuantity: 0 }
+    });
+    let loadingNumber: string | null = null;
+    if (po.loadingId) {
+      const loading = await tx.lorryLoading.update({ where: { id: po.loadingId }, data: { totalLoadedItems: { increment: shortfall } } });
+      loadingNumber = loading.loadingNumber;
+      const li = await tx.lorryLoadingItem.findFirst({ where: { loadingId: po.loadingId, productId: line.productId } });
+      if (li) {
+        await tx.lorryLoadingItem.update({ where: { id: li.id }, data: { loadedQty: { increment: shortfall } } });
+      } else {
+        await tx.lorryLoadingItem.create({ data: { loadingId: po.loadingId, productId: line.productId, loadedQty: shortfall } });
+      }
+    }
+    await tx.stockMovement.create({
+      data: {
+        productId: line.productId,
+        type: 'LORRY_LOAD',
+        quantity: -shortfall,
+        isFreeIssue: false,
+        referenceId: loadingNumber || po.preOrderNumber,
+        notes: `Added to ${po.preOrderNumber} when edited: ${shortfall} taken from the warehouse onto lorry ${lorry?.vehicleNumber || ''}`
+      }
+    });
+  }
+}
+
 // The lorry trip a confirmed pre-order was delivered on, only while that trip is still open
 // (not yet settled). Its bill can then be cancelled with the goods going back onto the lorry.
 async function openTripForPreOrder(db: any, po: { loadingId: string | null }) {
@@ -9988,23 +10064,17 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
     if (confirmed && !(await openTripForPreOrder(prisma, po))) {
       return res.json({ place: 'settled', limits: {} });
     }
-    if ((po.status !== 'LOADED' && !confirmed) || !po.lorryId) return res.json({ place: 'warehouse', limits: {} });
-    const [rows, otherLoaded] = await Promise.all([
-      prisma.lorryStock.findMany({ where: { lorryId: po.lorryId } }),
-      prisma.preOrderItem.findMany({
-        where: { preOrder: { status: 'LOADED', lorryId: po.lorryId, id: { not: po.id } } },
-        select: { productId: true, quantity: true }
-      })
-    ]);
-    const held = new Map<string, number>();
-    for (const pi of otherLoaded) held.set(pi.productId, (held.get(pi.productId) || 0) + pi.quantity);
-    const limits: Record<string, number> = {};
-    for (const r of rows) limits[r.productId] = Math.max(0, r.quantity - (held.get(r.productId) || 0));
+    if ((po.status !== 'LOADED' && !confirmed) || !po.lorryId) return res.json({ place: 'warehouse', limits: {}, lorry: {}, warehouse: {} });
+    const avail = await lorryEditAvailability(prisma, po);
     // Confirmed: its delivered bottles come back onto the lorry when the bill is cancelled
     if (confirmed) {
-      for (const it of po.items) limits[it.productId] = (limits[it.productId] || 0) + (it.deliveredQty || 0);
+      for (const it of po.items) avail.lorry[it.productId] = (avail.lorry[it.productId] || 0) + (it.deliveredQty || 0);
     }
-    res.json({ place: 'lorry', limits });
+    const limits: Record<string, number> = {};
+    for (const id of new Set([...Object.keys(avail.lorry), ...Object.keys(avail.warehouse)])) {
+      limits[id] = (avail.lorry[id] || 0) + (avail.warehouse[id] || 0);
+    }
+    res.json({ place: 'lorry', limits, lorry: avail.lorry, warehouse: avail.warehouse });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -10053,24 +10123,18 @@ app.post('/api/pre-orders/:id/reopen', async (req: Request, res: Response) => {
 
       await cancelBillInTx(tx, bill, cancellationNotes);
 
-      // The delivered bottles are back on the lorry now; other loaded pre-orders keep theirs
-      const prods = await tx.product.findMany({ where: { id: { in: productIds } } });
-      const lorryRows = await tx.lorryStock.findMany({ where: { lorryId: po.lorryId, productId: { in: productIds } } });
-      const onLorry = new Map(lorryRows.map(r => [r.productId, r.quantity]));
-      const prodMap = new Map(prods.map(p => [p.id, { ...p, currentStock: onLorry.get(p.id) || 0 }]));
-      const reservedMap = new Map<string, number>();
-      const otherLoaded = await tx.preOrderItem.findMany({
-        where: { productId: { in: productIds }, preOrder: { status: 'LOADED', lorryId: po.lorryId, id: { not: id } } },
-        select: { productId: true, quantity: true }
-      });
-      for (const pi of otherLoaded) reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
-      const lines = buildPreOrderLines(items, prodMap, reservedMap, 'lorry');
+      // The delivered bottles are back on the lorry now; other loaded pre-orders keep theirs.
+      // More than the lorry has can come from free warehouse stock.
+      const avail = await lorryEditAvailability(tx, po, productIds);
+      const prodMap = new Map(avail.products.map((p: any) => [p.id, { ...p, currentStock: (avail.lorry[p.id] || 0) + (avail.warehouse[p.id] || 0) }]));
+      const lines = buildPreOrderLines(items, prodMap as any, new Map(), 'lorry');
       const { billDiscPct, billDiscAmt } = preOrderBillDiscount(lines, discountPercentage, discountAmount);
 
       // Fewer than were delivered: the difference goes back to the warehouse
       const delivered = new Map<string, number>();
       for (const it of po.items) delivered.set(it.productId, (delivered.get(it.productId) || 0) + (it.deliveredQty || 0));
       await returnReducedPreOrderUnits(tx, po, delivered, lines);
+      await topUpLorryFromWarehouse(tx, po, lines);
 
       const reopenNote = `Reopened by ${by}: bill ${bill.orderNumber} cancelled to change the delivery`;
       await tx.preOrder.update({
@@ -10127,16 +10191,10 @@ app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
       let prodMap: Map<string, any>;
       const reservedMap = new Map<string, number>();
       if (isLoaded) {
-        // Loaded: the bottles come from the lorry. Its stock already holds this order's units;
-        // other loaded pre-orders on the same lorry keep theirs.
-        const lorryRows = await tx.lorryStock.findMany({ where: { lorryId: current.lorryId!, productId: { in: productIds } } });
-        const onLorry = new Map(lorryRows.map(r => [r.productId, r.quantity]));
-        prodMap = new Map(prods.map(p => [p.id, { ...p, currentStock: onLorry.get(p.id) || 0 }]));
-        const otherLoaded = await tx.preOrderItem.findMany({
-          where: { productId: { in: productIds }, preOrder: { status: 'LOADED', lorryId: current.lorryId, id: { not: id } } },
-          select: { productId: true, quantity: true }
-        });
-        for (const pi of otherLoaded) reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+        // Loaded: the bottles come from the lorry (its stock already holds this order's units; other
+        // loaded pre-orders on it keep theirs), and anything more from free warehouse stock.
+        const avail = await lorryEditAvailability(tx, current, productIds);
+        prodMap = new Map(prods.map(p => [p.id, { ...p, currentStock: (avail.lorry[p.id] || 0) + (avail.warehouse[p.id] || 0) }]));
       } else {
         // Stock still free for this pre-order: other waiting pre-orders count, this one's old lines do not
         prodMap = new Map(prods.map(p => [p.id, p]));
@@ -10165,6 +10223,7 @@ app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
         const oldQty = new Map<string, number>();
         for (const it of current.items) oldQty.set(it.productId, (oldQty.get(it.productId) || 0) + it.quantity);
         await returnReducedPreOrderUnits(tx, current, oldQty, lines);
+        await topUpLorryFromWarehouse(tx, current, lines);
       }
 
       await tx.preOrderItem.deleteMany({ where: { preOrderId: id } });
