@@ -139,6 +139,25 @@
     display: none !important;
   }
 
+  /* Printing a whole screen (reports, P&L): let it run over as many pages as it needs
+     instead of only the part that fits in the scrolling area */
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .h-screen,
+  .min-h-screen {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-auto {
+    overflow: visible !important;
+  }
+
   /* Invoice open: print only the invoice, without the app or the dimmed overlay behind it */
   body.invoice-modal-open > *:not(.invoice-print-root) {
     display: none !important;

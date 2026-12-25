@@ -115,7 +115,7 @@ export const BillingNotice: React.FC<{ userId: string }> = ({ userId }) => {
   return (
     <>
       {/* Slim banner at the top of the portal */}
-      <div className={`shrink-0 border-b px-4 py-2 flex items-center justify-between gap-3 text-sm ${look.bar}`} role="status">
+      <div className={`print:hidden shrink-0 border-b px-4 py-2 flex items-center justify-between gap-3 text-sm ${look.bar}`} role="status">
         <div className="flex items-center gap-2 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${look.dot} ${notice.phase !== 'DUE_SOON' ? 'animate-pulse' : ''}`} />
           <span className="font-semibold truncate">{bannerText}</span>

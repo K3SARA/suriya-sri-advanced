@@ -1,3 +1,4 @@
+import { executeSystemPrint } from '../utils/bluetoothPrinter';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -34,7 +35,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payroll, onClose }) 
   if (!payroll) return null;
 
   const handlePrint = () => {
-    window.print();
+    executeSystemPrint();
   };
 
   const monthLabel = `${MONTH_NAMES[payroll.month - 1] || payroll.month} ${payroll.year}`;

@@ -1,3 +1,4 @@
+import { executeSystemPrint } from '../utils/bluetoothPrinter';
 import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
@@ -67,7 +68,7 @@ export const ProfitAndLoss: React.FC = () => {
   };
 
   const handlePrint = () => {
-    window.print();
+    executeSystemPrint();
   };
 
   const exportCSV = () => {

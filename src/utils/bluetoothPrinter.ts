@@ -8,6 +8,7 @@
 
 import { Order, SystemSettings, CustomerPayment } from '../types';
 import { registerPlugin, Capacitor } from '@capacitor/core';
+import { choosePrintFormat, applyScreenPrintFormat, nextPaint, PaperFormat } from './printFormat';
 
 export interface BluetoothDeviceInfo {
   name: string;
@@ -53,16 +54,36 @@ export function saveLastUsedPrinter(address: string, name: string): void {
   } catch {}
 }
 
-export async function executeSystemPrint(): Promise<void> {
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await NativeBluetoothPrinter.printSystem();
-      return;
-    } catch (e) {
-      console.warn('Native printSystem failed, fallback to window.print', e);
-    }
+/**
+ * Print what is on screen. First asks which paper to use (A4, dot matrix, or an 80mm
+ * receipt where the screen has a receipt layout) and lays the page out for it.
+ * `prepare` runs after the choice, for screens that switch layout before printing.
+ */
+export async function executeSystemPrint(opts: {
+  allowThermal?: boolean;
+  prepare?: (format: PaperFormat) => void | Promise<void>;
+} = {}): Promise<void> {
+  const format = await choosePrintFormat({ allowThermal: opts.allowThermal });
+  if (!format) return;
+  if (opts.prepare) {
+    await opts.prepare(format);
   }
-  window.print();
+  await nextPaint();
+  const removeFormat = applyScreenPrintFormat(format);
+  try {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await NativeBluetoothPrinter.printSystem();
+        return;
+      } catch (e) {
+        console.warn('Native printSystem failed, fallback to window.print', e);
+      }
+    }
+    window.print();
+  } finally {
+    // The browser has the page by now; on phones give the print service a moment longer
+    window.setTimeout(removeFormat, Capacitor.isNativePlatform() ? 5000 : 500);
+  }
 }
 
 // Standard 80mm thermal receipt character width (Font A: 42-48 chars, using 42 for safe margins)

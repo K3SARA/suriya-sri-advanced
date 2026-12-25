@@ -36,7 +36,7 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
   if (!isOpen || !payment) return null;
 
   const handlePrint = () => {
-    executeSystemPrint();
+    executeSystemPrint({ allowThermal: true });
   };
 
   const handleBluetoothPrint = async () => {

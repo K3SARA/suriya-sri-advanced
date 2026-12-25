@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { choosePrintFormat, documentPrintCss } from './printFormat';
 
 /**
  * Print a ready-made HTML page (a slip, bill or summary).
@@ -11,10 +12,19 @@ import { Capacitor } from '@capacitor/core';
  *
  * The phone apps keep the old way (a new window that prints itself), which their
  * print support expects.
+ *
+ * It first asks which paper to use (A4 or dot matrix) and adds that paper's layout rules.
  */
-export function printHtml(html: string): void {
+export async function printHtml(html: string): Promise<void> {
+  const format = await choosePrintFormat();
+  if (!format) return;
   // The printing is done here; drop any print-on-load script the page carries
-  const cleanHtml = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+  const formatStyle = `<style data-print-format="${format}">${documentPrintCss(format)}</style>`;
+  const withoutScripts = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+  // Added last in the head so it wins over the page's own paper size
+  const cleanHtml = /<\/head>/i.test(withoutScripts)
+    ? withoutScripts.replace(/<\/head>/i, `${formatStyle}</head>`)
+    : formatStyle + withoutScripts;
 
   if (Capacitor.isNativePlatform()) {
     const win = window.open('', '_blank');

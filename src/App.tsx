@@ -274,7 +274,7 @@ export const AppContent: React.FC = () => {
       {/* Main Work Area */}
       <main className="flex-1 h-screen overflow-hidden flex flex-col min-w-0">
         {/* Desktop Minimal Top Bar with Hamburger Toggle (md and up) */}
-        <header className="hidden md:flex items-center justify-between px-4 py-2 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shrink-0 z-20">
+        <header className="print:hidden hidden md:flex items-center justify-between px-4 py-2 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shrink-0 z-20">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -306,7 +306,7 @@ export const AppContent: React.FC = () => {
         </header>
 
         {/* Mobile Top App Bar (visible on md:hidden) */}
-        <header className="md:hidden bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between shrink-0 z-20">
+        <header className="print:hidden md:hidden bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between shrink-0 z-20">
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setIsMobileDrawerOpen(true)}

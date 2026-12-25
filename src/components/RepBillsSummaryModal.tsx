@@ -149,7 +149,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
   if (!isOpen) return null;
 
   const handleSystemPrint = () => {
-    executeSystemPrint();
+    executeSystemPrint({ allowThermal: true });
   };
 
   const buildSummaryPayload = (): RepBillsSummaryData => ({

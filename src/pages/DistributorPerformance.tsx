@@ -1,3 +1,4 @@
+import { executeSystemPrint } from '../utils/bluetoothPrinter';
 import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
@@ -66,7 +67,7 @@ export const DistributorPerformance: React.FC = () => {
   }, [timeframe, selectedRouteId]);
 
   const handlePrint = () => {
-    window.print();
+    executeSystemPrint();
   };
 
   // Helper for performance badge

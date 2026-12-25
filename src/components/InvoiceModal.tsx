@@ -119,7 +119,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const lorry = activeOrder.lorry;
 
   const handleSystemPrint = () => {
-    executeSystemPrint();
+    executeSystemPrint({
+      allowThermal: true,
+      prepare: paper => setFormat(paper === 'THERMAL_80' ? '80mm' : 'a4')
+    });
   };
 
   const handleBluetoothPrint = async () => {
@@ -264,7 +267,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               title="Print via System Print Spooler (Supports all Bluetooth / USB printers)"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print {format === '80mm' ? '80mm' : 'Bill'}</span>
+              <span>Print</span>
             </button>
 
             {canCancel && (

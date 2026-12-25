@@ -1,3 +1,4 @@
+import { executeSystemPrint } from '../utils/bluetoothPrinter';
 import React, { useState, useEffect } from 'react';
 import {
   Download,
@@ -165,7 +166,7 @@ export const Reports: React.FC = () => {
   };
 
   const handlePrint = () => {
-    window.print();
+    executeSystemPrint();
   };
 
   return (
