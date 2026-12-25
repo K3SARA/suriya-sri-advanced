@@ -10057,7 +10057,7 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
   try {
     const po = await prisma.preOrder.findUnique({
       where: { id: req.params.id },
-      select: { id: true, status: true, lorryId: true, loadingId: true, items: { select: { productId: true, deliveredQty: true } } }
+      select: { id: true, status: true, lorryId: true, loadingId: true, fulfilledOrderId: true, items: { select: { productId: true, deliveredQty: true } } }
     });
     if (!po) return res.status(404).json({ error: 'Pre-order not found.' });
     const confirmed = po.status === 'FULFILLED';
@@ -10074,7 +10074,14 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
     for (const id of new Set([...Object.keys(avail.lorry), ...Object.keys(avail.warehouse)])) {
       limits[id] = (avail.lorry[id] || 0) + (avail.warehouse[id] || 0);
     }
-    res.json({ place: 'lorry', limits, lorry: avail.lorry, warehouse: avail.warehouse });
+    // Confirmed: how its bill was paid, so the edit can start from the same payment
+    const bill = confirmed && po.fulfilledOrderId
+      ? await prisma.order.findUnique({
+          where: { id: po.fulfilledOrderId },
+          select: { orderNumber: true, paymentMethod: true, cashReceived: true, paidAmount: true, netTotal: true, chequeNumber: true, bankName: true, chequeDate: true, appliedCreditAmount: true }
+        })
+      : null;
+    res.json({ place: 'lorry', limits, lorry: avail.lorry, warehouse: avail.warehouse, bill });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
