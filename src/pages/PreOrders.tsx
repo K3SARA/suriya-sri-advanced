@@ -1,5 +1,6 @@
 import { printHtml } from '../utils/printHtml';
 import { bundleText, bundleTotals } from '../utils/bundles';
+import { storedUserRole } from '../utils/access';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
@@ -92,6 +93,8 @@ export const PreOrders: React.FC = () => {
   const [editDeliveryDate, setEditDeliveryDate] = useState<string>('');
   const [editAddProductId, setEditAddProductId] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  // Changing a confirmed delivery cancels its bill, which only an administrator may do
+  const isAdminUser = storedUserRole() === 'ADMIN';
   // Loaded pre-orders: how much of each product the lorry can give this order (null while loading)
   const [editLorryLimits, setEditLorryLimits] = useState<Record<string, number> | null>(null);
 
@@ -305,21 +308,38 @@ export const PreOrders: React.FC = () => {
     }
   };
 
-  const openEditPreOrder = (po: PreOrder) => {
+  const openEditPreOrder = async (po: PreOrder) => {
+    const confirmed = po.status === 'FULFILLED';
+    if (confirmed) {
+      // Only while the lorry trip is open: its bill is cancelled and the goods go back on the lorry
+      try {
+        const r = await PreOrderService.editLimits(po.id);
+        if (r.place === 'settled') {
+          showToast('error', 'This lorry trip is already settled, so the delivery cannot be changed here. Cancel the bill from its invoice and enter a new bill instead.');
+          return;
+        }
+        setEditLorryLimits(r.limits);
+      } catch (err: any) {
+        showToast('error', err.response?.data?.error || 'Could not read the lorry stock.');
+        return;
+      }
+    } else {
+      setEditLorryLimits(null);
+    }
     setEditTarget(po);
-    setEditLorryLimits(null);
     if (po.status === 'LOADED') {
       PreOrderService.editLimits(po.id)
         .then(r => setEditLorryLimits(r.limits))
         .catch(err => showToast('error', err.response?.data?.error || 'Could not read the lorry stock.'));
     }
-    setEditLines(po.items.map(it => {
+    // A confirmed pre-order starts from what was delivered (rejected items already went back)
+    setEditLines(po.items.filter(it => !confirmed || (it.deliveredQty || 0) > 0).map(it => {
       const prod = products.find(p => p.id === it.productId) || it.product;
       return {
         productId: it.productId,
         name: prod?.name || 'Item',
         unit: prod?.unit || 'Units',
-        quantity: String(it.quantity),
+        quantity: String(confirmed ? it.deliveredQty : it.quantity),
         unitPrice: String(it.unitPrice ?? 0),
         // A rupee discount is kept as rupees; otherwise the percentage
         discPct: (it.discountPercent || 0) > 0 ? String(it.discountPercent) : '',
@@ -335,7 +355,7 @@ export const PreOrders: React.FC = () => {
   // Most this pre-order can take of a product: stock still free, plus what this pre-order already holds
   const editMaxQty = (productId: string) => {
     // Loaded: the lorry's stock (it already includes what this order holds)
-    if (editTarget?.status === 'LOADED') return editLorryLimits?.[productId] ?? 0;
+    if (editTarget?.status === 'LOADED' || editTarget?.status === 'FULFILLED') return editLorryLimits?.[productId] ?? 0;
     const held = editTarget?.items.filter(i => i.productId === productId).reduce((s, i) => s + i.quantity, 0) || 0;
     const prod = products.find(p => p.id === productId);
     const free = availMap.get(productId)?.availableForPreOrder ?? (prod?.currentStock || 0);
@@ -366,10 +386,42 @@ export const PreOrders: React.FC = () => {
       const qty = parseInt(l.quantity, 10) || 0;
       if (qty <= 0) return showToast('error', `Enter a quantity of at least 1 for ${l.name}, or remove it.`);
       const max = editMaxQty(l.productId);
-      if (qty > max) return showToast('error', editTarget.status === 'LOADED'
+      if (qty > max) return showToast('error', editTarget.status !== 'PENDING'
         ? `Only ${max} ${l.unit} of ${l.name} are on the lorry for this order.`
         : `Only ${max} ${l.unit} of ${l.name} can be pre-ordered.`);
       if ((parseFloat(l.unitPrice) || 0) < 0) return showToast('error', `The price for ${l.name} cannot be below zero.`);
+    }
+    const editedItems = editLines.map(l => {
+      const amt = parseFloat(l.discAmt) || 0;
+      return {
+        productId: l.productId,
+        quantity: parseInt(l.quantity, 10) || 0,
+        unitPrice: Math.max(0, parseFloat(l.unitPrice) || 0),
+        discountAmount: amt > 0 ? amt : 0,
+        discountPercent: amt > 0 ? 0 : Math.max(0, Math.min(100, parseFloat(l.discPct) || 0))
+      };
+    });
+    if (editTarget.status === 'FULFILLED') {
+      if (!window.confirm(`Change the delivery of ${editTarget.preOrderNumber}?\n\nIts bill will be cancelled (stock back on the lorry, payment undone) and the pre-order goes back to "Awaiting Evening Check". Then confirm it again to make the new bill and take the payment.`)) return;
+      try {
+        setSavingEdit(true);
+        const res = await PreOrderService.reopen(editTarget.id, {
+          items: editedItems,
+          discountAmount: editBillDiscValue,
+          notes: editNotes.trim()
+        });
+        setEditTarget(null);
+        const extra = res.cancellationNotes?.length ? ` ${res.cancellationNotes.join(' ')}` : '';
+        showToast('success', `Old bill cancelled. Now confirm ${res.preOrder.preOrderNumber} again to make the new bill.${extra}`);
+        setConfirmTab('AWAITING');
+        await loadData();
+        openConfirmModal(res.preOrder);
+      } catch (err: any) {
+        showToast('error', err.response?.data?.error || err.message || 'Could not change the confirmed pre-order');
+      } finally {
+        setSavingEdit(false);
+      }
+      return;
     }
     try {
       setSavingEdit(true);
@@ -844,7 +896,7 @@ export const PreOrders: React.FC = () => {
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold animate-slideUp ${
+          className={`fixed bottom-5 right-5 z-[70] max-w-md px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold animate-slideUp ${
             toastMessage.type === 'success'
               ? 'bg-emerald-950 text-emerald-50 border-emerald-700/50'
               : 'bg-rose-950 text-rose-50 border-rose-700/50'
@@ -1606,15 +1658,28 @@ export const PreOrders: React.FC = () => {
                             {formatMoney(po.totalEstimatedValue || 0)}
                           </td>
                           <td className="py-3.5 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handlePrintPreOrderA4(po)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                              title="Print pre-order bill"
-                            >
-                              <Printer className="w-3 h-3" />
-                              <span>Print</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isAdminUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditPreOrder(po)}
+                                  className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                  title="Change this delivery: its bill is cancelled and made again"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handlePrintPreOrderA4(po)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                title="Print pre-order bill"
+                              >
+                                <Printer className="w-3 h-3" />
+                                <span>Print</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1642,6 +1707,11 @@ export const PreOrders: React.FC = () => {
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {editTarget.customer?.name} &bull; Change quantities, prices and discounts, or add and remove items.
                 </p>
+                {editTarget.status === 'FULFILLED' && (
+                  <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 mt-1.5">
+                    Already delivered and billed. Saving cancels its bill (stock back on lorry {editTarget.lorry?.vehicleNumber || ''}, payment undone) and puts it back in "Awaiting Evening Check". Then confirm it again to make the new bill. Fewer bottles than delivered go back to warehouse stock.
+                  </p>
+                )}
                 {editTarget.status === 'LOADED' && (
                   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mt-1.5">
                     Already on lorry {editTarget.lorry?.vehicleNumber || ''}. Max is what the lorry has for this order. If you lower a quantity or remove an item, those bottles go back to warehouse stock when you save.
@@ -1678,10 +1748,11 @@ export const PreOrders: React.FC = () => {
                         <td className="py-2 px-4">
                           <div className="font-semibold text-slate-900">{l.name}</div>
                           <div className={`text-xs ${tooMany ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>
-                            {editTarget.status === 'LOADED' && editLorryLimits === null ? 'Checking lorry…' : `Max ${max} ${l.unit}${editTarget.status === 'LOADED' ? ' on lorry' : ''}`}
+                            {editTarget.status === 'LOADED' && editLorryLimits === null ? 'Checking lorry…' : `Max ${max} ${l.unit}${editTarget.status !== 'PENDING' ? ' on lorry' : ''}`}
                           </div>
-                          {editTarget.status === 'LOADED' && (() => {
-                            const was = editTarget.items.filter(i => i.productId === l.productId).reduce((s, i) => s + i.quantity, 0);
+                          {editTarget.status !== 'PENDING' && (() => {
+                            const was = editTarget.items.filter(i => i.productId === l.productId)
+                              .reduce((s, i) => s + (editTarget.status === 'FULFILLED' ? (i.deliveredQty || 0) : i.quantity), 0);
                             return was > qty && qty > 0 ? <div className="text-xs text-amber-700 font-semibold">{was - qty} back to warehouse</div> : null;
                           })()}
                         </td>
@@ -1729,7 +1800,7 @@ export const PreOrders: React.FC = () => {
                   {products
                     .filter(p => !editLines.some(l => l.productId === p.id) && editMaxQty(p.id) > 0)
                     .map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} {editTarget.status === 'LOADED' ? 'on lorry' : 'free'})</option>
+                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} {editTarget.status !== 'PENDING' ? 'on lorry' : 'free'})</option>
                     ))}
                 </select>
                 <button type="button" disabled={!editAddProductId}
@@ -1746,12 +1817,14 @@ export const PreOrders: React.FC = () => {
 
               {/* Delivery date and note */}
               <div className="px-4 py-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {editTarget.status !== 'FULFILLED' && (
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">Delivery date</label>
                   <input type="date" value={editDeliveryDate} onChange={e => setEditDeliveryDate(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none" />
                 </div>
-                <div className="sm:col-span-2">
+                )}
+                <div className={editTarget.status === 'FULFILLED' ? 'sm:col-span-3' : 'sm:col-span-2'}>
                   <label className="text-xs font-bold text-slate-600 block mb-1">Note</label>
                   <input type="text" value={editNotes} onChange={e => setEditNotes(e.target.value)} placeholder="Optional"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none" />

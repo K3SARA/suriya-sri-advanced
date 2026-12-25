@@ -927,9 +927,15 @@ export const PreOrderService = {
     api.post<PreOrder>(`/pre-orders/${id}/fulfill`, payload).then(r => r.data),
   cancel: (id: string, reason?: string) =>
     api.patch<PreOrder>(`/pre-orders/${id}/cancel`, { reason }).then(r => r.data),
-  /** Most of each product an edit can use: for a loaded pre-order, what its lorry can give it */
+  /** Change a confirmed pre-order: its bill is cancelled and it waits for the evening check again (admin) */
+  reopen: (id: string, payload: {
+    items: { productId: string; quantity: number; unitPrice: number; discountPercent?: number; discountAmount?: number }[];
+    discountAmount?: number;
+    notes?: string;
+  }) => api.post<{ preOrder: PreOrder; cancellationNotes: string[] }>(`/pre-orders/${id}/reopen`, payload).then(r => r.data),
+  /** Most of each product an edit can use: for a loaded or confirmed pre-order, what its lorry can give it */
   editLimits: (id: string) =>
-    api.get<{ place: 'warehouse' | 'lorry'; limits: Record<string, number> }>(`/pre-orders/${id}/edit-limits`).then(r => r.data),
+    api.get<{ place: 'warehouse' | 'lorry' | 'settled'; limits: Record<string, number> }>(`/pre-orders/${id}/edit-limits`).then(r => r.data),
   /** Edit a pre-order that is waiting or loaded: items, quantities, prices and discounts */
   update: (id: string, payload: {
     items: { productId: string; quantity: number; unitPrice: number; discountPercent?: number; discountAmount?: number }[];

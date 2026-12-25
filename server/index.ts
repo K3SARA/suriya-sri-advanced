@@ -9307,6 +9307,214 @@ app.post('/api/orders', async (req: Request, res: Response) => {
   }
 });
 
+// Cancel a bill inside a transaction: stock back (to the lorry while its trip is open, else the
+// warehouse), money and cheques undone, bottle exchange reversed. existing = the order with items,
+// returns, customer and allocations (with payment). Notes for the user are pushed to cancellationNotes.
+async function cancelBillInTx(tx: any, existing: any, cancellationNotes: string[]) {
+  const id = existing.id;
+  // Claim the bill first, so two cancellations at the same moment cannot both run.
+  const claim = await tx.order.updateMany({
+    where: { id, status: { not: 'CANCELLED' } },
+    data: { status: 'CANCELLED' }
+  });
+  if (claim.count === 0) {
+    throw new Error(`Bill ${existing.orderNumber} is already cancelled.`);
+  }
+
+  const isWalkIn = existing.customer.code === 'WALK-IN';
+
+  // The lorry trip this bill belongs to, if that trip is still open. Once the lorry has been
+  // settled its stock is back in the warehouse, so cancelled goods go to the warehouse too.
+  const openLoading = existing.lorryId
+    ? await tx.lorryLoading.findFirst({
+        where: {
+          lorryId: existing.lorryId,
+          status: { in: ['LOADED', 'IN_TRANSIT'] },
+          date: { lte: existing.createdAt }
+        },
+        orderBy: { date: 'desc' },
+        include: { items: true }
+      })
+    : null;
+
+  // 1. Sold goods come back (regular and free issue kept apart)
+  for (const item of existing.items) {
+    const qty = item.quantity || 0;
+    const free = item.freeQuantity || 0;
+    if (qty + free <= 0) continue;
+
+    if (openLoading) {
+      await tx.lorryStock.upsert({
+        where: { lorryId_productId: { lorryId: existing.lorryId!, productId: item.productId } },
+        update: { quantity: { increment: qty }, freeQuantity: { increment: free } },
+        create: { lorryId: existing.lorryId!, productId: item.productId, quantity: qty, freeQuantity: free }
+      });
+      const line = openLoading.items.find((li: any) => li.productId === item.productId);
+      if (line) {
+        await tx.lorryLoadingItem.update({
+          where: { id: line.id },
+          data: {
+            soldQty: Math.max(0, line.soldQty - qty),
+            freeQty: Math.max(0, (line.freeQty || 0) - free)
+          }
+        });
+        line.soldQty = Math.max(0, line.soldQty - qty);
+        line.freeQty = Math.max(0, (line.freeQty || 0) - free);
+      }
+    } else {
+      await tx.product.update({
+        where: { id: item.productId },
+        data: {
+          currentStock: qty > 0 ? { increment: qty } : undefined,
+          freeStock: free > 0 ? { increment: free } : undefined
+        }
+      });
+    }
+
+    await tx.stockMovement.create({
+      data: {
+        productId: item.productId,
+        type: 'RETURN',
+        quantity: qty + free,
+        referenceId: existing.orderNumber,
+        notes: `Bill cancelled; ${qty} sold${free ? ` + ${free} free` : ''} back to ${openLoading ? 'the lorry' : 'the warehouse'}`
+      }
+    });
+  }
+
+  // 2. Goods the customer returned on this bill go back to them (out of stock again)
+  for (const ret of existing.returns) {
+    const isResale = ret.returnType === 'RESALE';
+    await tx.product.update({
+      where: { id: ret.productId },
+      data: isResale
+        ? { currentStock: { decrement: ret.quantity } }
+        : { damageStock: { decrement: ret.quantity } }
+    });
+    await tx.stockMovement.create({
+      data: {
+        productId: ret.productId,
+        type: isResale ? 'RETURN' : 'DAMAGE_RETURN',
+        quantity: -ret.quantity,
+        referenceId: existing.orderNumber,
+        notes: `Bill cancelled; customer return of ${ret.quantity} reversed`
+      }
+    });
+  }
+
+  // 3. Money
+  let billTimeCheque = 0;   // cheque taken with this bill
+  let laterReceipts = 0;    // receipts paid against this bill afterwards (real money)
+  let liveAllocated = 0;    // all allocations except bounced cheques (those already reopened the bill)
+  for (const alloc of existing.allocations) {
+    const p: any = alloc.payment;
+    const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
+    if (!bounced) liveAllocated += alloc.amount;
+    const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && p.notes.endsWith(`Payment for ${existing.orderNumber}`);
+    if (isBillCheque) {
+      billTimeCheque += alloc.amount;
+      if (!p.chequeStatus || p.chequeStatus === 'PENDING' || p.chequeStatus === 'DEPOSITED') {
+        // Not cashed yet: the cheque is void with the bill
+        await tx.billPaymentAllocation.deleteMany({ where: { paymentId: p.id } });
+        await tx.customerPayment.delete({ where: { id: p.id } });
+        cancellationNotes.push(`Cheque ${p.chequeNumber || ''} (receipt ${p.receiptNumber}) voided with the bill - hand it back to the shop.`);
+      } else if (p.chequeStatus === 'CLEARED') {
+        laterReceipts += alloc.amount;
+      }
+    } else if (!bounced) {
+      laterReceipts += alloc.amount;
+    }
+  }
+  const billTimeCash = Math.max(0, (existing.paidAmount || 0) - liveAllocated);
+
+  if (!isWalkIn) {
+    // a. Whatever is still unpaid on this bill is no longer owed
+    const stillOwed = existing.balanceAmount > 0
+      ? existing.balanceAmount
+      : (existing.paymentStatus === 'UNPAID' ? existing.netTotal : 0);
+
+    // b. Return credit this bill used is given back; return credit it created is taken back
+    const billGross = Math.max(0, existing.subtotal - existing.discountAmount);
+    const returnCreditReceipts = await tx.customerPayment.findMany({
+      where: { paymentMethod: 'RETURN_CREDIT', reference: existing.orderNumber, customerId: existing.customerId }
+    });
+    const appliedToDue = returnCreditReceipts.reduce((a: number, p: any) => a + p.amount, 0);
+    const createdCredit = Math.max(0, Math.max(0, (existing.returnAmount || 0) - billGross) - appliedToDue);
+
+    // c. A return that paid down older bills: undo that (those bills are owed again)
+    for (const rc of returnCreditReceipts) {
+      await applyPaymentEffect(tx, rc, -1);
+      await tx.billPaymentAllocation.deleteMany({ where: { paymentId: rc.id } });
+      await tx.customerPayment.delete({ where: { id: rc.id } });
+    }
+
+    const cust = await tx.customer.findUniqueOrThrow({ where: { id: existing.customerId } });
+    let credit = (cust.returnCreditBalance || 0) + (existing.appliedCreditAmount || 0) + laterReceipts;
+    const takeBack = Math.min(credit, createdCredit);
+    credit -= takeBack;
+    const owedAgain = createdCredit - takeBack; // credit already spent: owed back
+
+    await tx.customer.update({
+      where: { id: existing.customerId },
+      data: {
+        outstandingBalance: { increment: owedAgain - stillOwed },
+        returnCreditBalance: credit
+      }
+    });
+    if (laterReceipts > 0) {
+      cancellationNotes.push(`Rs. ${laterReceipts.toFixed(2)} already paid on this bill was added to the shop's return credit for its next bill.`);
+    }
+
+    // d. Empty bottles exchanged on this bill
+    const bottleDelta =
+      (existing.deliveredBottles || 0) -
+      (existing.returnedGoodBottles || 0) -
+      (existing.damagedBottles || 0) -
+      (existing.missingBottles || 0);
+    if (bottleDelta !== 0 || (existing.retainedBottles || 0) > 0) {
+      const newBottleBal = Math.max(0, (cust.emptyBottleBalance || 0) - bottleDelta);
+      await tx.customer.update({ where: { id: existing.customerId }, data: { emptyBottleBalance: newBottleBal } });
+      await tx.customerBottleTransaction.create({
+        data: {
+          customerId: existing.customerId,
+          orderId: existing.id,
+          lorryId: existing.lorryId,
+          type: 'ORDER_CANCEL',
+          deliveredFulls: -(existing.deliveredBottles || 0),
+          returnedGood: -(existing.returnedGoodBottles || 0),
+          damagedBottles: -(existing.damagedBottles || 0),
+          missingCharged: -(existing.missingBottles || 0),
+          totalFeeCharged: -(existing.bottleChargeAmount || 0),
+          balanceAfter: newBottleBal,
+          notes: `Bill ${existing.orderNumber} cancelled; bottle exchange reversed`
+        }
+      });
+    }
+  }
+
+  // 4. The lorry's day totals (only while that trip is still open)
+  if (openLoading) {
+    const soldUnits = existing.items.reduce((a: number, i: any) => a + (i.quantity || 0), 0);
+    const freeUnits = existing.items.reduce((a: number, i: any) => a + (i.freeQuantity || 0), 0);
+    const creditGivenOnBill = Math.max(0, existing.netTotal - billTimeCash - billTimeCheque);
+    await tx.lorryLoading.update({
+      where: { id: openLoading.id },
+      data: {
+        totalSoldItems: Math.max(0, openLoading.totalSoldItems - soldUnits),
+        totalFreeItems: Math.max(0, (openLoading.totalFreeItems || 0) - freeUnits),
+        totalSalesAmount: Math.max(0, openLoading.totalSalesAmount - existing.netTotal),
+        cashCollected: Math.max(0, openLoading.cashCollected - billTimeCash),
+        creditGiven: Math.max(0, openLoading.creditGiven - creditGivenOnBill)
+      }
+    });
+    if (billTimeCash > 0) {
+      cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash on this bill was taken off the lorry's expected cash.`);
+    }
+  } else if (billTimeCash > 0) {
+    cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash was received on this bill. Refund it to the shop if it has not been already.`);
+  }
+}
+
 // Update order status
 app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -9340,207 +9548,7 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
       }
 
       if (status === 'CANCELLED') {
-        // Claim the bill first, so two cancellations at the same moment cannot both run.
-        const claim = await tx.order.updateMany({
-          where: { id, status: { not: 'CANCELLED' } },
-          data: { status: 'CANCELLED' }
-        });
-        if (claim.count === 0) {
-          throw new Error(`Bill ${existing.orderNumber} is already cancelled.`);
-        }
-
-        const isWalkIn = existing.customer.code === 'WALK-IN';
-
-        // The lorry trip this bill belongs to, if that trip is still open. Once the lorry has been
-        // settled its stock is back in the warehouse, so cancelled goods go to the warehouse too.
-        const openLoading = existing.lorryId
-          ? await tx.lorryLoading.findFirst({
-              where: {
-                lorryId: existing.lorryId,
-                status: { in: ['LOADED', 'IN_TRANSIT'] },
-                date: { lte: existing.createdAt }
-              },
-              orderBy: { date: 'desc' },
-              include: { items: true }
-            })
-          : null;
-
-        // 1. Sold goods come back (regular and free issue kept apart)
-        for (const item of existing.items) {
-          const qty = item.quantity || 0;
-          const free = item.freeQuantity || 0;
-          if (qty + free <= 0) continue;
-
-          if (openLoading) {
-            await tx.lorryStock.upsert({
-              where: { lorryId_productId: { lorryId: existing.lorryId!, productId: item.productId } },
-              update: { quantity: { increment: qty }, freeQuantity: { increment: free } },
-              create: { lorryId: existing.lorryId!, productId: item.productId, quantity: qty, freeQuantity: free }
-            });
-            const line = openLoading.items.find(li => li.productId === item.productId);
-            if (line) {
-              await tx.lorryLoadingItem.update({
-                where: { id: line.id },
-                data: {
-                  soldQty: Math.max(0, line.soldQty - qty),
-                  freeQty: Math.max(0, (line.freeQty || 0) - free)
-                }
-              });
-              line.soldQty = Math.max(0, line.soldQty - qty);
-              line.freeQty = Math.max(0, (line.freeQty || 0) - free);
-            }
-          } else {
-            await tx.product.update({
-              where: { id: item.productId },
-              data: {
-                currentStock: qty > 0 ? { increment: qty } : undefined,
-                freeStock: free > 0 ? { increment: free } : undefined
-              }
-            });
-          }
-
-          await tx.stockMovement.create({
-            data: {
-              productId: item.productId,
-              type: 'RETURN',
-              quantity: qty + free,
-              referenceId: existing.orderNumber,
-              notes: `Bill cancelled; ${qty} sold${free ? ` + ${free} free` : ''} back to ${openLoading ? 'the lorry' : 'the warehouse'}`
-            }
-          });
-        }
-
-        // 2. Goods the customer returned on this bill go back to them (out of stock again)
-        for (const ret of existing.returns) {
-          const isResale = ret.returnType === 'RESALE';
-          await tx.product.update({
-            where: { id: ret.productId },
-            data: isResale
-              ? { currentStock: { decrement: ret.quantity } }
-              : { damageStock: { decrement: ret.quantity } }
-          });
-          await tx.stockMovement.create({
-            data: {
-              productId: ret.productId,
-              type: isResale ? 'RETURN' : 'DAMAGE_RETURN',
-              quantity: -ret.quantity,
-              referenceId: existing.orderNumber,
-              notes: `Bill cancelled; customer return of ${ret.quantity} reversed`
-            }
-          });
-        }
-
-        // 3. Money
-        let billTimeCheque = 0;   // cheque taken with this bill
-        let laterReceipts = 0;    // receipts paid against this bill afterwards (real money)
-        let liveAllocated = 0;    // all allocations except bounced cheques (those already reopened the bill)
-        for (const alloc of existing.allocations) {
-          const p: any = alloc.payment;
-          const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
-          if (!bounced) liveAllocated += alloc.amount;
-          const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && p.notes.endsWith(`Payment for ${existing.orderNumber}`);
-          if (isBillCheque) {
-            billTimeCheque += alloc.amount;
-            if (!p.chequeStatus || p.chequeStatus === 'PENDING' || p.chequeStatus === 'DEPOSITED') {
-              // Not cashed yet: the cheque is void with the bill
-              await tx.billPaymentAllocation.deleteMany({ where: { paymentId: p.id } });
-              await tx.customerPayment.delete({ where: { id: p.id } });
-              cancellationNotes.push(`Cheque ${p.chequeNumber || ''} (receipt ${p.receiptNumber}) voided with the bill - hand it back to the shop.`);
-            } else if (p.chequeStatus === 'CLEARED') {
-              laterReceipts += alloc.amount;
-            }
-          } else if (!bounced) {
-            laterReceipts += alloc.amount;
-          }
-        }
-        const billTimeCash = Math.max(0, (existing.paidAmount || 0) - liveAllocated);
-
-        if (!isWalkIn) {
-          // a. Whatever is still unpaid on this bill is no longer owed
-          const stillOwed = existing.balanceAmount > 0
-            ? existing.balanceAmount
-            : (existing.paymentStatus === 'UNPAID' ? existing.netTotal : 0);
-
-          // b. Return credit this bill used is given back; return credit it created is taken back
-          const billGross = Math.max(0, existing.subtotal - existing.discountAmount);
-          const returnCreditReceipts = await tx.customerPayment.findMany({
-            where: { paymentMethod: 'RETURN_CREDIT', reference: existing.orderNumber, customerId: existing.customerId }
-          });
-          const appliedToDue = returnCreditReceipts.reduce((a, p) => a + p.amount, 0);
-          const createdCredit = Math.max(0, Math.max(0, (existing.returnAmount || 0) - billGross) - appliedToDue);
-
-          // c. A return that paid down older bills: undo that (those bills are owed again)
-          for (const rc of returnCreditReceipts) {
-            await applyPaymentEffect(tx, rc, -1);
-            await tx.billPaymentAllocation.deleteMany({ where: { paymentId: rc.id } });
-            await tx.customerPayment.delete({ where: { id: rc.id } });
-          }
-
-          const cust = await tx.customer.findUniqueOrThrow({ where: { id: existing.customerId } });
-          let credit = (cust.returnCreditBalance || 0) + (existing.appliedCreditAmount || 0) + laterReceipts;
-          const takeBack = Math.min(credit, createdCredit);
-          credit -= takeBack;
-          const owedAgain = createdCredit - takeBack; // credit already spent: owed back
-
-          await tx.customer.update({
-            where: { id: existing.customerId },
-            data: {
-              outstandingBalance: { increment: owedAgain - stillOwed },
-              returnCreditBalance: credit
-            }
-          });
-          if (laterReceipts > 0) {
-            cancellationNotes.push(`Rs. ${laterReceipts.toFixed(2)} already paid on this bill was added to the shop's return credit for its next bill.`);
-          }
-
-          // d. Empty bottles exchanged on this bill
-          const bottleDelta =
-            (existing.deliveredBottles || 0) -
-            (existing.returnedGoodBottles || 0) -
-            (existing.damagedBottles || 0) -
-            (existing.missingBottles || 0);
-          if (bottleDelta !== 0 || (existing.retainedBottles || 0) > 0) {
-            const newBottleBal = Math.max(0, (cust.emptyBottleBalance || 0) - bottleDelta);
-            await tx.customer.update({ where: { id: existing.customerId }, data: { emptyBottleBalance: newBottleBal } });
-            await tx.customerBottleTransaction.create({
-              data: {
-                customerId: existing.customerId,
-                orderId: existing.id,
-                lorryId: existing.lorryId,
-                type: 'ORDER_CANCEL',
-                deliveredFulls: -(existing.deliveredBottles || 0),
-                returnedGood: -(existing.returnedGoodBottles || 0),
-                damagedBottles: -(existing.damagedBottles || 0),
-                missingCharged: -(existing.missingBottles || 0),
-                totalFeeCharged: -(existing.bottleChargeAmount || 0),
-                balanceAfter: newBottleBal,
-                notes: `Bill ${existing.orderNumber} cancelled; bottle exchange reversed`
-              }
-            });
-          }
-        }
-
-        // 4. The lorry's day totals (only while that trip is still open)
-        if (openLoading) {
-          const soldUnits = existing.items.reduce((a, i) => a + (i.quantity || 0), 0);
-          const freeUnits = existing.items.reduce((a, i) => a + (i.freeQuantity || 0), 0);
-          const creditGivenOnBill = Math.max(0, existing.netTotal - billTimeCash - billTimeCheque);
-          await tx.lorryLoading.update({
-            where: { id: openLoading.id },
-            data: {
-              totalSoldItems: Math.max(0, openLoading.totalSoldItems - soldUnits),
-              totalFreeItems: Math.max(0, (openLoading.totalFreeItems || 0) - freeUnits),
-              totalSalesAmount: Math.max(0, openLoading.totalSalesAmount - existing.netTotal),
-              cashCollected: Math.max(0, openLoading.cashCollected - billTimeCash),
-              creditGiven: Math.max(0, openLoading.creditGiven - creditGivenOnBill)
-            }
-          });
-          if (billTimeCash > 0) {
-            cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash on this bill was taken off the lorry's expected cash.`);
-          }
-        } else if (billTimeCash > 0) {
-          cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash was received on this bill. Refund it to the shop if it has not been already.`);
-        }
+        await cancelBillInTx(tx, existing, cancellationNotes);
       }
 
       return await tx.order.update({
@@ -9925,13 +9933,62 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
 });
 
 // PUT Edit a pre-order that is still waiting (not yet loaded): items, quantities, prices, discounts
+// A loaded pre-order edited to fewer bottles (or an item removed): the difference leaves the lorry
+// and goes back to warehouse stock, the same as a rejected item at the evening check.
+async function returnReducedPreOrderUnits(
+  tx: any,
+  po: { lorryId: string | null; loadingId: string | null; preOrderNumber: string; customer?: { name: string } | null },
+  oldQty: Map<string, number>,
+  lines: { productId: string; quantity: number }[]
+) {
+  const newQty = new Map(lines.map(l => [l.productId, l.quantity]));
+  for (const [productId, was] of oldQty) {
+    const back = was - (newQty.get(productId) || 0);
+    if (back <= 0 || !po.lorryId) continue;
+    const ls = await tx.lorryStock.findUnique({ where: { lorryId_productId: { lorryId: po.lorryId, productId } } });
+    const take = Math.min(ls?.quantity || 0, back);
+    if (take <= 0) continue;
+    await tx.lorryStock.update({ where: { id: ls.id }, data: { quantity: { decrement: take } } });
+    await tx.product.update({ where: { id: productId }, data: { currentStock: { increment: take } } });
+    if (po.loadingId) {
+      const li = await tx.lorryLoadingItem.findFirst({ where: { loadingId: po.loadingId, productId } });
+      if (li) await tx.lorryLoadingItem.update({ where: { id: li.id }, data: { returnedQty: { increment: take } } });
+    }
+    await tx.stockMovement.create({
+      data: {
+        productId,
+        type: 'PREORDER_REJECT_RETURN',
+        quantity: take,
+        isFreeIssue: false,
+        referenceId: po.preOrderNumber,
+        notes: `Returned ${take} to warehouse: ${po.preOrderNumber} for ${po.customer?.name || 'Customer'} was reduced when edited`
+      }
+    });
+  }
+}
+
+// The lorry trip a confirmed pre-order was delivered on, only while that trip is still open
+// (not yet settled). Its bill can then be cancelled with the goods going back onto the lorry.
+async function openTripForPreOrder(db: any, po: { loadingId: string | null }) {
+  if (!po.loadingId) return null;
+  const loading = await db.lorryLoading.findUnique({ where: { id: po.loadingId } });
+  return loading && ['LOADED', 'IN_TRANSIT'].includes(loading.status) ? loading : null;
+}
+
 // Most of each product an edited pre-order can take. Waiting: warehouse stock still free plus what
 // it holds. Loaded: what is on its lorry, less what the other loaded pre-orders on that lorry hold.
 app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) => {
   try {
-    const po = await prisma.preOrder.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, lorryId: true } });
+    const po = await prisma.preOrder.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, status: true, lorryId: true, loadingId: true, items: { select: { productId: true, deliveredQty: true } } }
+    });
     if (!po) return res.status(404).json({ error: 'Pre-order not found.' });
-    if (po.status !== 'LOADED' || !po.lorryId) return res.json({ place: 'warehouse', limits: {} });
+    const confirmed = po.status === 'FULFILLED';
+    if (confirmed && !(await openTripForPreOrder(prisma, po))) {
+      return res.json({ place: 'settled', limits: {} });
+    }
+    if ((po.status !== 'LOADED' && !confirmed) || !po.lorryId) return res.json({ place: 'warehouse', limits: {} });
     const [rows, otherLoaded] = await Promise.all([
       prisma.lorryStock.findMany({ where: { lorryId: po.lorryId } }),
       prisma.preOrderItem.findMany({
@@ -9943,9 +10000,104 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
     for (const pi of otherLoaded) held.set(pi.productId, (held.get(pi.productId) || 0) + pi.quantity);
     const limits: Record<string, number> = {};
     for (const r of rows) limits[r.productId] = Math.max(0, r.quantity - (held.get(r.productId) || 0));
+    // Confirmed: its delivered bottles come back onto the lorry when the bill is cancelled
+    if (confirmed) {
+      for (const it of po.items) limits[it.productId] = (limits[it.productId] || 0) + (it.deliveredQty || 0);
+    }
     res.json({ place: 'lorry', limits });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Edit a confirmed pre-order: its bill is cancelled (the normal bill cancel: goods back onto the
+// lorry, money and cheques undone), the pre-order goes back to "awaiting evening check" with the
+// changes, and is confirmed again to make the new bill. Admin only, as cancelling a bill is;
+// only while the lorry trip is still open.
+app.post('/api/pre-orders/:id/reopen', async (req: Request, res: Response) => {
+  try {
+    if ((res.locals.auth as AuthSession | undefined)?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an administrator can change a confirmed pre-order, because its bill is cancelled and made again.', code: 'ADMIN_ONLY' });
+    }
+    const { id } = req.params;
+    const { items, discountPercentage = 0, discountAmount = 0, notes } = req.body;
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Keep at least one item. To undo the whole delivery, cancel its bill instead.' });
+    }
+    const productIds = items.map((i: any) => i.productId);
+    if (new Set(productIds).size !== productIds.length) {
+      return res.status(400).json({ error: 'Each product can only appear once. Change the quantity instead of adding it twice.' });
+    }
+    const by = await signedInName(res);
+    const cancellationNotes: string[] = [];
+
+    const reopened = await prisma.$transaction(async (tx) => {
+      const po = await tx.preOrder.findUnique({ where: { id }, include: { items: true, customer: true } });
+      if (!po) throw new Error('Pre-order not found.');
+      if (po.status !== 'FULFILLED') throw new Error('Only a confirmed pre-order can be reopened. Refresh and try again.');
+      if (!po.fulfilledOrderId || !po.lorryId) throw new Error('This pre-order has no bill to change.');
+      if (!(await openTripForPreOrder(tx, po))) {
+        throw new Error('This lorry trip is already settled, so the delivery cannot be changed here. Cancel the bill from its invoice and enter a new bill instead.');
+      }
+      const bill = await tx.order.findUnique({
+        where: { id: po.fulfilledOrderId },
+        include: { items: true, returns: true, customer: true, allocations: { include: { payment: true } } }
+      });
+      if (!bill) throw new Error('The bill for this pre-order was not found.');
+      if (bill.status === 'CANCELLED') throw new Error(`Bill ${bill.orderNumber} is already cancelled. Make a new pre-order instead.`);
+
+      // Claim the pre-order so two people cannot reopen it at once
+      const claim = await tx.preOrder.updateMany({ where: { id, status: 'FULFILLED' }, data: { status: 'LOADED' } });
+      if (claim.count === 0) throw new Error('This pre-order was just changed by someone else. Refresh and try again.');
+
+      await cancelBillInTx(tx, bill, cancellationNotes);
+
+      // The delivered bottles are back on the lorry now; other loaded pre-orders keep theirs
+      const prods = await tx.product.findMany({ where: { id: { in: productIds } } });
+      const lorryRows = await tx.lorryStock.findMany({ where: { lorryId: po.lorryId, productId: { in: productIds } } });
+      const onLorry = new Map(lorryRows.map(r => [r.productId, r.quantity]));
+      const prodMap = new Map(prods.map(p => [p.id, { ...p, currentStock: onLorry.get(p.id) || 0 }]));
+      const reservedMap = new Map<string, number>();
+      const otherLoaded = await tx.preOrderItem.findMany({
+        where: { productId: { in: productIds }, preOrder: { status: 'LOADED', lorryId: po.lorryId, id: { not: id } } },
+        select: { productId: true, quantity: true }
+      });
+      for (const pi of otherLoaded) reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+      const lines = buildPreOrderLines(items, prodMap, reservedMap, 'lorry');
+      const { billDiscPct, billDiscAmt } = preOrderBillDiscount(lines, discountPercentage, discountAmount);
+
+      // Fewer than were delivered: the difference goes back to the warehouse
+      const delivered = new Map<string, number>();
+      for (const it of po.items) delivered.set(it.productId, (delivered.get(it.productId) || 0) + (it.deliveredQty || 0));
+      await returnReducedPreOrderUnits(tx, po, delivered, lines);
+
+      const reopenNote = `Reopened by ${by}: bill ${bill.orderNumber} cancelled to change the delivery`;
+      await tx.preOrder.update({
+        where: { id },
+        data: {
+          fulfilledOrderId: null,
+          confirmedAt: null,
+          fulfilledAt: null,
+          confirmedBy: null,
+          discountPercentage: billDiscPct,
+          discountAmount: billDiscAmt,
+          notes: [typeof notes === 'string' && notes.trim() ? notes.trim() : po.notes, reopenNote].filter(Boolean).join(' | ')
+        }
+      });
+      await tx.preOrderItem.deleteMany({ where: { preOrderId: id } });
+      await tx.preOrderItem.createMany({ data: lines.map(l => ({ ...l, preOrderId: id })) });
+
+      return tx.preOrder.findUniqueOrThrow({
+        where: { id },
+        include: { customer: { include: { route: true } }, lorry: true, items: { include: { product: true } } }
+      });
+    });
+
+    console.log(`[Pre-Order Reopened] ${reopened.preOrderNumber} by ${by}`);
+    res.json({ preOrder: reopened, cancellationNotes });
+  } catch (error: any) {
+    console.error('Error reopening pre-order:', error);
+    res.status(400).json({ error: error.message || 'Failed to change the confirmed pre-order' });
   }
 });
 
@@ -10009,38 +10161,9 @@ app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
       if (claimed.count === 0) throw new Error('This pre-order was just loaded, confirmed or changed. Refresh and try again.');
 
       if (isLoaded) {
-        // Fewer bottles than loaded (or an item removed): the difference leaves the lorry and goes
-        // back to warehouse stock, the same as a rejected item at the evening check.
-        const newQty = new Map(lines.map(l => [l.productId, l.quantity]));
-        const oldQty = new Map<string, { qty: number; name: string; unit: string }>();
-        for (const it of current.items) {
-          const prev = oldQty.get(it.productId);
-          oldQty.set(it.productId, { qty: (prev?.qty || 0) + it.quantity, name: it.product?.name || 'Item', unit: it.product?.unit || '' });
-        }
-        for (const [productId, old] of oldQty) {
-          const back = old.qty - (newQty.get(productId) || 0);
-          if (back <= 0) continue;
-          const ls = await tx.lorryStock.findUnique({ where: { lorryId_productId: { lorryId: current.lorryId!, productId } } });
-          const take = Math.min(ls?.quantity || 0, back);
-          if (ls && take > 0) await tx.lorryStock.update({ where: { id: ls.id }, data: { quantity: { decrement: take } } });
-          await tx.product.update({ where: { id: productId }, data: { currentStock: { increment: take } } });
-          if (current.loadingId) {
-            const li = await tx.lorryLoadingItem.findFirst({ where: { loadingId: current.loadingId, productId } });
-            if (li) await tx.lorryLoadingItem.update({ where: { id: li.id }, data: { returnedQty: { increment: take } } });
-          }
-          if (take > 0) {
-            await tx.stockMovement.create({
-              data: {
-                productId,
-                type: 'PREORDER_REJECT_RETURN',
-                quantity: take,
-                isFreeIssue: false,
-                referenceId: current.preOrderNumber,
-                notes: `Returned ${take} ${old.unit} to warehouse: ${current.preOrderNumber} for ${current.customer?.name || 'Customer'} was reduced when edited`
-              }
-            });
-          }
-        }
+        const oldQty = new Map<string, number>();
+        for (const it of current.items) oldQty.set(it.productId, (oldQty.get(it.productId) || 0) + it.quantity);
+        await returnReducedPreOrderUnits(tx, current, oldQty, lines);
       }
 
       await tx.preOrderItem.deleteMany({ where: { preOrderId: id } });
