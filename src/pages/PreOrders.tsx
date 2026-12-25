@@ -17,7 +17,9 @@ import {
   RotateCcw,
   ClipboardCheck,
   AlertCircle,
-  Printer
+  Printer,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 import { PreOrder, Customer, Product, Route, Lorry } from '../types';
 import { PreOrderService, CustomerService, ProductService, RouteService, LorryService } from '../services/api';
@@ -73,12 +75,23 @@ export const PreOrders: React.FC = () => {
   const [confirmChequeBank, setConfirmChequeBank] = useState<string>('');
   const [confirmChequeDate, setConfirmChequeDate] = useState<string>('');
   const [confirmNotes, setConfirmNotes] = useState<string>('');
+  const [confirmUseCredit, setConfirmUseCredit] = useState<boolean>(true);
   const [submittingConfirm, setSubmittingConfirm] = useState<boolean>(false);
 
   // Modals & Notifications
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [selectedPreOrder, setSelectedPreOrder] = useState<PreOrder | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Edit a waiting pre-order: one row per item, values kept as typed until saved
+  type EditLine = { productId: string; name: string; unit: string; quantity: string; unitPrice: string; discPct: string; discAmt: string };
+  const [editTarget, setEditTarget] = useState<PreOrder | null>(null);
+  const [editLines, setEditLines] = useState<EditLine[]>([]);
+  const [editBillDisc, setEditBillDisc] = useState<string>('');
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [editDeliveryDate, setEditDeliveryDate] = useState<string>('');
+  const [editAddProductId, setEditAddProductId] = useState<string>('');
+  const [savingEdit, setSavingEdit] = useState<boolean>(false);
 
   // Step 1 Create Form State
   const [formCustomerId, setFormCustomerId] = useState<string>('');
@@ -287,6 +300,89 @@ export const PreOrders: React.FC = () => {
       showToast('error', err.response?.data?.error || err.message || 'Failed to create pre-order');
     } finally {
       setSubmittingForm(false);
+    }
+  };
+
+  const openEditPreOrder = (po: PreOrder) => {
+    setEditTarget(po);
+    setEditLines(po.items.map(it => {
+      const prod = products.find(p => p.id === it.productId) || it.product;
+      return {
+        productId: it.productId,
+        name: prod?.name || 'Item',
+        unit: prod?.unit || 'Units',
+        quantity: String(it.quantity),
+        unitPrice: String(it.unitPrice ?? 0),
+        // A rupee discount is kept as rupees; otherwise the percentage
+        discPct: (it.discountPercent || 0) > 0 ? String(it.discountPercent) : '',
+        discAmt: (it.discountPercent || 0) > 0 ? '' : (it.discountAmount || 0) > 0 ? String(it.discountAmount) : ''
+      };
+    }));
+    setEditBillDisc((po.discountAmount || 0) > 0 ? String(Math.round((po.discountAmount || 0) * 100) / 100) : '');
+    setEditNotes(po.notes || '');
+    setEditDeliveryDate(po.deliveryDate ? new Date(po.deliveryDate).toISOString().slice(0, 10) : '');
+    setEditAddProductId('');
+  };
+
+  // Most this pre-order can take of a product: stock still free, plus what this pre-order already holds
+  const editMaxQty = (productId: string) => {
+    const held = editTarget?.items.filter(i => i.productId === productId).reduce((s, i) => s + i.quantity, 0) || 0;
+    const prod = products.find(p => p.id === productId);
+    const free = availMap.get(productId)?.availableForPreOrder ?? (prod?.currentStock || 0);
+    return Math.max(0, free) + held;
+  };
+
+  const editLineMoney = (l: EditLine) => {
+    const qty = Math.max(0, parseInt(l.quantity, 10) || 0);
+    const price = Math.max(0, parseFloat(l.unitPrice) || 0);
+    const gross = qty * price;
+    const amt = parseFloat(l.discAmt) || 0;
+    const pct = Math.max(0, Math.min(100, parseFloat(l.discPct) || 0));
+    const disc = amt > 0 ? Math.min(gross, amt) : (gross * pct) / 100;
+    return { gross, disc, total: Math.max(0, gross - disc) };
+  };
+
+  const editSubtotal = editLines.reduce((s, l) => s + editLineMoney(l).total, 0);
+  const editBillDiscValue = Math.min(editSubtotal, Math.max(0, parseFloat(editBillDisc) || 0));
+  const editGrandTotal = Math.max(0, editSubtotal - editBillDiscValue);
+
+  const updateEditLine = (productId: string, patch: Partial<EditLine>) =>
+    setEditLines(prev => prev.map(l => (l.productId === productId ? { ...l, ...patch } : l)));
+
+  const handleSaveEdit = async () => {
+    if (!editTarget) return;
+    if (editLines.length === 0) return showToast('error', 'Keep at least one item. To drop the whole order, cancel the pre-order instead.');
+    for (const l of editLines) {
+      const qty = parseInt(l.quantity, 10) || 0;
+      if (qty <= 0) return showToast('error', `Enter a quantity of at least 1 for ${l.name}, or remove it.`);
+      const max = editMaxQty(l.productId);
+      if (qty > max) return showToast('error', `Only ${max} ${l.unit} of ${l.name} can be pre-ordered.`);
+      if ((parseFloat(l.unitPrice) || 0) < 0) return showToast('error', `The price for ${l.name} cannot be below zero.`);
+    }
+    try {
+      setSavingEdit(true);
+      await PreOrderService.update(editTarget.id, {
+        items: editLines.map(l => {
+          const amt = parseFloat(l.discAmt) || 0;
+          return {
+            productId: l.productId,
+            quantity: parseInt(l.quantity, 10) || 0,
+            unitPrice: Math.max(0, parseFloat(l.unitPrice) || 0),
+            discountAmount: amt > 0 ? amt : 0,
+            discountPercent: amt > 0 ? 0 : Math.max(0, Math.min(100, parseFloat(l.discPct) || 0))
+          };
+        }),
+        discountAmount: editBillDiscValue,
+        notes: editNotes.trim(),
+        deliveryDate: editDeliveryDate || undefined
+      });
+      showToast('success', `${editTarget.preOrderNumber} updated.`);
+      setEditTarget(null);
+      loadData();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || err.message || 'Could not save the changes');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -644,6 +740,7 @@ export const PreOrders: React.FC = () => {
     setConfirmChequeBank('');
     setConfirmChequeDate(new Date().toLocaleDateString('en-CA'));
     setConfirmNotes('');
+    setConfirmUseCredit(true);
     setConfirmTarget(po);
   };
 
@@ -656,7 +753,7 @@ export const PreOrders: React.FC = () => {
         showToast('error', 'Enter the cash amount received now.');
         return;
       }
-      if (partialCash >= confirmBillTotal) {
+      if (partialCash >= confirmPayable) {
         showToast('error', 'That covers the whole bill. Choose CASH instead of partial payment.');
         return;
       }
@@ -682,7 +779,8 @@ export const PreOrders: React.FC = () => {
               chequeDate: confirmChequeDate || undefined
             }
           : {}),
-        notes: confirmNotes.trim() || undefined
+        notes: confirmNotes.trim() || undefined,
+        applyReturnCredit: confirmCreditApplied > 0
       });
       const billInfo = res.order?.orderNumber ? ` (Sale ${res.order.orderNumber} created)` : '';
       if (res.totalRejected > 0) {
@@ -712,6 +810,11 @@ export const PreOrders: React.FC = () => {
     const billDisc = pct > 0 ? (sum * pct) / 100 : Math.min(sum, confirmTarget.discountAmount || 0);
     return Math.max(0, sum - billDisc);
   }, [confirmTarget, confirmQuantities]);
+
+  // Credit the shop holds (credit notes, earlier returns), taken off this bill unless unticked
+  const confirmCreditHeld = confirmTarget?.customer?.returnCreditBalance || 0;
+  const confirmCreditApplied = confirmUseCredit ? Math.min(confirmCreditHeld, confirmBillTotal) : 0;
+  const confirmPayable = Math.max(0, confirmBillTotal - confirmCreditApplied);
 
   const confirmTotalSummary = useMemo(() => {
     if (!confirmTarget) return { ordered: 0, accepted: 0, rejected: 0 };
@@ -1101,6 +1204,15 @@ export const PreOrders: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditPreOrder(po)}
+                              className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              title="Edit items, quantities, prices and discounts"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handlePrintPreOrderA4(po)}
@@ -1495,6 +1607,152 @@ export const PreOrders: React.FC = () => {
       )}
 
       {/* ============================================================
+          MODAL: EDIT A WAITING PRE-ORDER
+         ============================================================ */}
+      {editTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-blue-600" />
+                  <span>Edit pre-order {editTarget.preOrderNumber}</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {editTarget.customer?.name} &bull; Change quantities, prices and discounts, or add and remove items.
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditTarget(null)} className="text-slate-500 hover:text-slate-700 p-1 rounded-xl cursor-pointer" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 sticky top-0">
+                  <tr>
+                    <th className="py-2.5 px-4">Item</th>
+                    <th className="py-2.5 px-2 text-center w-24">Qty</th>
+                    <th className="py-2.5 px-2 text-right w-28">Price (Rs)</th>
+                    <th className="py-2.5 px-2 text-right w-20">Disc %</th>
+                    <th className="py-2.5 px-2 text-right w-24">Disc (Rs)</th>
+                    <th className="py-2.5 px-4 text-right w-28">Total</th>
+                    <th className="py-2.5 px-2 w-10" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {editLines.map(l => {
+                    const money = editLineMoney(l);
+                    const max = editMaxQty(l.productId);
+                    const qty = parseInt(l.quantity, 10) || 0;
+                    const tooMany = qty > max;
+                    const inputCls = 'w-full bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30';
+                    return (
+                      <tr key={l.productId}>
+                        <td className="py-2 px-4">
+                          <div className="font-semibold text-slate-900">{l.name}</div>
+                          <div className={`text-xs ${tooMany ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>Max {max} {l.unit}</div>
+                        </td>
+                        <td className="py-2 px-2">
+                          <input type="number" min={1} max={max} value={l.quantity}
+                            onChange={e => updateEditLine(l.productId, { quantity: e.target.value })}
+                            className={`${inputCls} text-center ${tooMany || qty <= 0 ? 'border-rose-400 bg-rose-50' : ''}`} aria-label={`Quantity of ${l.name}`} />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input type="number" min={0} step="0.01" value={l.unitPrice}
+                            onChange={e => updateEditLine(l.productId, { unitPrice: e.target.value })}
+                            className={`${inputCls} text-right`} aria-label={`Price of ${l.name}`} />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input type="number" min={0} max={100} step="0.01" value={l.discPct} placeholder="0"
+                            onChange={e => updateEditLine(l.productId, { discPct: e.target.value, discAmt: '' })}
+                            className={`${inputCls} text-right`} aria-label={`Discount percent on ${l.name}`} />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input type="number" min={0} step="0.01" value={l.discAmt} placeholder={money.disc > 0 && !l.discAmt ? money.disc.toFixed(2) : '0'}
+                            onChange={e => updateEditLine(l.productId, { discAmt: e.target.value, discPct: '' })}
+                            className={`${inputCls} text-right`} aria-label={`Discount in rupees on ${l.name}`} />
+                        </td>
+                        <td className="py-2 px-4 text-right font-mono font-bold text-slate-900">{formatMoney(money.total)}</td>
+                        <td className="py-2 px-2 text-center">
+                          <button type="button" onClick={() => setEditLines(prev => prev.filter(x => x.productId !== l.productId))}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer" title={`Remove ${l.name}`} aria-label={`Remove ${l.name}`}>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {editLines.length === 0 && (
+                    <tr><td colSpan={7} className="py-8 text-center text-xs text-slate-500">No items. Add an item below, or cancel the pre-order instead.</td></tr>
+                  )}
+                </tbody>
+              </table>
+
+              {/* Add an item */}
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row gap-2">
+                <select value={editAddProductId} onChange={e => setEditAddProductId(e.target.value)}
+                  className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                  <option value="">Add another item...</option>
+                  {products
+                    .filter(p => !editLines.some(l => l.productId === p.id) && editMaxQty(p.id) > 0)
+                    .map(p => (
+                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} free)</option>
+                    ))}
+                </select>
+                <button type="button" disabled={!editAddProductId}
+                  onClick={() => {
+                    const p = products.find(x => x.id === editAddProductId);
+                    if (!p) return;
+                    setEditLines(prev => [...prev, { productId: p.id, name: p.name, unit: p.unit || 'Units', quantity: '1', unitPrice: String(p.unitPrice || 0), discPct: '', discAmt: '' }]);
+                    setEditAddProductId('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40">
+                  <Plus className="w-3.5 h-3.5" /> Add item
+                </button>
+              </div>
+
+              {/* Delivery date and note */}
+              <div className="px-4 py-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Delivery date</label>
+                  <input type="date" value={editDeliveryDate} onChange={e => setEditDeliveryDate(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Note</label>
+                  <input type="text" value={editNotes} onChange={e => setEditNotes(e.target.value)} placeholder="Optional"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none" />
+                </div>
+              </div>
+            </div>
+
+            {/* Totals and save */}
+            <div className="p-4 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
+                <span>Items total <strong className="font-mono text-slate-900">{formatMoney(editSubtotal)}</strong></span>
+                <label className="inline-flex items-center gap-2">
+                  <span>Bill discount (Rs)</span>
+                  <input type="number" min={0} step="0.01" value={editBillDisc} placeholder="0" onChange={e => setEditBillDisc(e.target.value)}
+                    className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                </label>
+                <span className="text-sm">Total <strong className="font-mono text-slate-900">{formatMoney(editGrandTotal)}</strong></span>
+              </div>
+              <div className="flex items-center gap-2 justify-end">
+                <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer">
+                  Cancel
+                </button>
+                <button type="button" onClick={handleSaveEdit} disabled={savingEdit || editLines.length === 0}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50">
+                  {savingEdit ? 'Saving...' : 'Save changes'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
           MODAL: CREATE STOCK-CHECKED PRE-ORDER (STEP 1)
          ============================================================ */}
       {showCreateModal && (
@@ -1826,6 +2084,21 @@ export const PreOrders: React.FC = () => {
                 <span className="font-mono font-extrabold text-slate-900 text-sm">{formatMoney(confirmBillTotal)}</span>
               </div>
 
+              {confirmCreditHeld > 0 && (
+                <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-xs space-y-1.5">
+                  <label className="flex items-center gap-2 font-bold text-violet-900">
+                    <input type="checkbox" checked={confirmUseCredit} onChange={e => setConfirmUseCredit(e.target.checked)} className="w-4 h-4 rounded" />
+                    Shop has {formatMoney(confirmCreditHeld)} credit (credit note / returns). Take it off this bill
+                  </label>
+                  {confirmCreditApplied > 0 && (
+                    <div className="flex items-center justify-between text-violet-900">
+                      <span>Credit taken off: <strong className="font-mono">-{formatMoney(confirmCreditApplied)}</strong></span>
+                      <span>Shop pays: <strong className="font-mono text-sm">{formatMoney(confirmPayable)}</strong></span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-600 block mb-1">Payment Mode</label>
@@ -1869,7 +2142,7 @@ export const PreOrders: React.FC = () => {
                   <div className="text-xs text-blue-900">
                     Balance on credit:{' '}
                     <strong className="font-mono">
-                      {formatMoney(Math.max(0, confirmBillTotal - (parseFloat(confirmCashAmount) || 0)))}
+                      {formatMoney(Math.max(0, confirmPayable - (parseFloat(confirmCashAmount) || 0)))}
                     </strong>
                     <span className="block text-xs text-blue-700/80">Added to the shop's outstanding balance.</span>
                   </div>
@@ -1910,7 +2183,7 @@ export const PreOrders: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-xs text-violet-800">
-                    Cheque for {formatMoney(confirmBillTotal)}. It appears in Cheque Management as pending; if it bounces, the bill becomes unpaid again.
+                    Cheque for {formatMoney(confirmPayable)}. It appears in Cheque Management as pending; if it bounces, the bill becomes unpaid again.
                   </p>
                 </div>
               )}

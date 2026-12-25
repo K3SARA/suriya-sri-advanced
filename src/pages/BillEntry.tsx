@@ -100,6 +100,8 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
   const [customerUnpaidBills, setCustomerUnpaidBills] = useState<Order[]>([]);
   const [, setLoadingUnpaidBills] = useState<boolean>(false);
   const [settlePreviousBill, setSettlePreviousBill] = useState<boolean>(false);
+  // Take the shop's credit (credit notes, earlier returns) off this bill
+  const [useShopCredit, setUseShopCredit] = useState<boolean>(true);
   const [settleAmount, setSettleAmount] = useState<string>('');
 
   // Customer Returnable Products (strictly from completed sales bills)
@@ -629,7 +631,10 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
   const bottleChargeAmount = (bottleState.damaged + (bottleState.chargeMissing ? bottleState.missing : 0)) * bottleDepositRate;
 
   const totalDiscountAmount = totalItemDiscounts + billDiscountAmount;
-  const netTotal = Math.max(0, subtotal - totalDiscountAmount - returnAmount) + bottleChargeAmount;
+  const netBeforeCredit = Math.max(0, subtotal - totalDiscountAmount - returnAmount);
+  const shopCreditHeld = selectedCustomer?.returnCreditBalance || 0;
+  const appliedShopCredit = useShopCredit ? Math.round(Math.min(shopCreditHeld, netBeforeCredit) * 100) / 100 : 0;
+  const netTotal = Math.max(0, netBeforeCredit - appliedShopCredit) + bottleChargeAmount;
   const totalBilledUnits = billItems.reduce((acc, item) => acc + (item.quantity || 0), 0);
   const totalFreeUnits = billItems.reduce((acc, item) => acc + (item.freeQuantity || 0), 0);
   const totalReturnUnits = returnItems.reduce((acc, ret) => acc + (ret.productId && ret.quantity > 0 ? ret.quantity : 0), 0);
@@ -769,7 +774,8 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
           settlePreviousBills: previousBillsPayload,
           adminOverridePasscode: adminOverridePasscode || undefined,
           fulfilledPreOrderIds: fulfilledPreOrderIds.length > 0 ? fulfilledPreOrderIds : undefined,
-          bottleExchange: bottleExchangePayload
+          bottleExchange: bottleExchangePayload,
+          appliedCreditAmount: appliedShopCredit > 0 ? appliedShopCredit : undefined
         });
 
         const settleNote = previousBillsPayload ? ` + Cleared Prev Bill (${formatMoney(previousBillsPayload[0].amount)})` : '';
@@ -797,7 +803,8 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
           settlePreviousBills: previousBillsPayload,
           adminOverridePasscode: adminOverridePasscode || undefined,
           fulfilledPreOrderIds: fulfilledPreOrderIds.length > 0 ? fulfilledPreOrderIds : undefined,
-          bottleExchange: bottleExchangePayload
+          bottleExchange: bottleExchangePayload,
+          appliedCreditAmount: appliedShopCredit > 0 ? appliedShopCredit : undefined
         });
 
         const customerDisplayName = walkInName.trim() || (createdOrder.customer ? createdOrder.customer.name : 'Walk-in Customer');
@@ -1921,6 +1928,19 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
                     -{formatMoney(returnAmount)}
                   </span>
                 </div>
+              )}
+              {shopCreditHeld > 0 && (
+                <label className="flex items-start gap-2 cursor-pointer" title="Credit the shop holds from credit notes or earlier returns">
+                  <input type="checkbox" checked={useShopCredit} onChange={e => setUseShopCredit(e.target.checked)} className="w-4 h-4 mt-0.5 rounded" />
+                  <span>
+                    <span className="text-xs font-bold text-violet-700 uppercase tracking-wider block">
+                      Shop credit ({formatMoney(shopCreditHeld)})
+                    </span>
+                    <span className="text-sm font-mono font-semibold text-violet-700">
+                      {appliedShopCredit > 0 ? `-${formatMoney(appliedShopCredit)}` : 'Not used'}
+                    </span>
+                  </span>
+                </label>
               )}
               <div>
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">

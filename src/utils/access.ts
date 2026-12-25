@@ -1,7 +1,7 @@
 import type { User } from '../types';
 
 /** Screens an office admin (limited office login) can open. The server enforces the same limits. */
-export const OFFICE_TABS = ['dashboard', 'inventory', 'pre-orders', 'customers', 'cheques', 'expenses', 'hr-payroll', 'rep-performance'];
+export const OFFICE_TABS = ['dashboard', 'inventory', 'pre-orders', 'customers', 'cheques', 'credit-notes', 'expenses', 'hr-payroll', 'rep-performance'];
 
 /** Screens made only for the office login (the main admin has the full Distributor Performance). */
 export const OFFICE_ONLY_TABS = ['rep-performance'];

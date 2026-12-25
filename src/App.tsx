@@ -26,6 +26,7 @@ import { Suppliers } from './pages/Suppliers';
 import { Expenses } from './pages/Expenses';
 import { Settings } from './pages/Settings';
 import { Cheques } from './pages/Cheques';
+import { CreditNotes } from './pages/CreditNotes';
 import { Manufacturing } from './pages/Manufacturing';
 import { HrPayroll } from './pages/HrPayroll';
 import { RepPerformanceSimple } from './pages/RepPerformanceSimple';
@@ -402,6 +403,8 @@ export const AppContent: React.FC = () => {
           {activeTab === 'cheques' && (
             <Cheques onViewInvoice={(order) => setActiveInvoiceOrder(order)} />
           )}
+
+          {activeTab === 'credit-notes' && <CreditNotes />}
 
           {activeTab === 'reports' && <Reports />}
 

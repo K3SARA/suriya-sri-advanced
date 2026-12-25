@@ -709,7 +709,8 @@ async function applyReturnCreditToDue(
   dateStr: string,
   returnOrderNumber: string,
   lorryId: string | null,
-  collectedBy: string
+  collectedBy: string,
+  label?: string
 ): Promise<number> {
   const creditToApply = Math.min(Math.max(0, currentOutstanding), returnAmount);
   if (creditToApply <= 0) return 0;
@@ -727,7 +728,7 @@ async function applyReturnCreditToDue(
       paymentMethod: 'RETURN_CREDIT',
       chequeStatus: null,
       reference: returnOrderNumber,
-      notes: `Return credit from ${returnOrderNumber} applied to unpaid bills`,
+      notes: `${label || `Return credit from ${returnOrderNumber}`} applied to unpaid bills`,
       collectedBy,
       lorryId
     }
@@ -753,7 +754,7 @@ async function applyReturnCreditToDue(
       }
     });
     await tx.billPaymentAllocation.create({
-      data: { paymentId: receipt.id, orderId: uOrd.id, amount: applyAmt, notes: `Return credit from ${returnOrderNumber}` }
+      data: { paymentId: receipt.id, orderId: uOrd.id, amount: applyAmt, notes: label || `Return credit from ${returnOrderNumber}` }
     });
     remCredit -= applyAmt;
   }
@@ -6294,11 +6295,11 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 
       const reqAppliedCredit = req.body.appliedCreditAmount !== undefined ? parseFloat(req.body.appliedCreditAmount) : 0;
       const customerReturnCredit = customer.returnCreditBalance || 0;
-      const appliedCreditAmount = Math.min(Math.max(0, reqAppliedCredit), customerReturnCredit);
-
       const bottleEx = parseBottleExchange(req.body.bottleExchange);
 
       const netBeforeCredit = Math.max(0, subtotal - totalDiscountAmount - returnAmount);
+      // Never more than the shop holds, nor more than this bill (the rest stays for a later bill)
+      const appliedCreditAmount = Math.min(Math.max(0, reqAppliedCredit || 0), customerReturnCredit, netBeforeCredit);
       const netTotal = Math.max(0, netBeforeCredit - appliedCreditAmount) + bottleEx.bottleChargeAmount;
 
       const isCheque = paymentMethod === 'CHEQUE';
@@ -8060,6 +8061,11 @@ app.delete('/api/customer-payments/:id', async (req: Request, res: Response) => 
       include: { allocations: true }
     });
 
+    if (payment.paymentMethod === 'RETURN_CREDIT' && String(payment.reference || '').startsWith('CN-')) {
+      return res.status(400).json({
+        error: `Receipt ${payment.receiptNumber} comes from credit note ${payment.reference}. Cancel that credit note instead.`
+      });
+    }
     if (payment.paymentMethod === 'RETURN_CREDIT') {
       return res.status(400).json({
         error: `Receipt ${payment.receiptNumber} is return credit from bill ${payment.reference || ''}. Cancel that return bill instead.`
@@ -8085,6 +8091,300 @@ app.delete('/api/customer-payments/:id', async (req: Request, res: Response) => 
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
+  }
+});
+
+// ========================================================
+// 6.0 CREDIT NOTES (e.g. expired bottles sold on bills made before this system)
+// ========================================================
+// Office or admin writes one; an office note waits for an admin to approve it. Approving gives the
+// credit one of two ways: BALANCE pays down what the shop owes (oldest bills first, any left over
+// becomes credit for the next bill), NEXT_BILL adds it to the shop's credit that the next bill takes
+// off. Taken-back bottles go to damage / expired stock, never to sellable stock.
+const CREDIT_NOTE_INCLUDE = {
+  customer: {
+    select: {
+      id: true, code: true, name: true, phone: true, deliveryAddress: true, city: true,
+      outstandingBalance: true, returnCreditBalance: true
+    }
+  },
+  items: { include: { product: { select: { id: true, name: true, sku: true, unit: true } } } }
+} as const;
+
+const money2 = (n: number) => Math.round(n * 100) / 100;
+
+async function signedInName(res: Response): Promise<string> {
+  const auth = res.locals.auth as AuthSession | undefined;
+  if (!auth) return 'Unknown';
+  if (auth.kind !== 'user') return 'Lorry';
+  const user = await prisma.user.findUnique({ where: { id: auth.id }, select: { fullName: true, username: true } });
+  return user?.fullName || user?.username || 'User';
+}
+
+async function approveCreditNote(tx: any, noteId: string, approver: string): Promise<void> {
+  const note = await tx.creditNote.findUnique({ where: { id: noteId }, include: { items: { include: { product: true } } } });
+  if (!note) throw new Error('Credit note not found.');
+  if (note.status !== 'PENDING') {
+    throw new Error(`This credit note is already ${String(note.status).toLowerCase()}. Refresh the list.`);
+  }
+  const claim = await tx.creditNote.updateMany({
+    where: { id: noteId, status: 'PENDING' },
+    data: { status: 'APPROVED', approvedBy: approver, approvedAt: new Date() }
+  });
+  if (claim.count === 0) throw new Error('This credit note was just approved or changed by someone else. Refresh and try again.');
+
+  const customer = await tx.customer.findUnique({ where: { id: note.customerId } });
+  if (!customer) throw new Error('Customer not found.');
+
+  let toBalance = 0;
+  let paymentId: string | null = null;
+  if (note.applyTo === 'BALANCE') {
+    toBalance = await applyReturnCreditToDue(
+      tx, customer.id, customer.outstandingBalance || 0, note.totalAmount, slDateCompact(),
+      note.noteNumber, null, approver, `Credit note ${note.noteNumber}`
+    );
+    if (toBalance > 0) {
+      const receipt = await tx.customerPayment.findFirst({
+        where: { paymentMethod: 'RETURN_CREDIT', reference: note.noteNumber, customerId: customer.id },
+        orderBy: { createdAt: 'desc' }
+      });
+      paymentId = receipt?.id || null;
+    }
+  }
+  const toNextBill = money2(Math.max(0, note.totalAmount - toBalance));
+  if (toNextBill > 0) {
+    await tx.customer.update({ where: { id: customer.id }, data: { returnCreditBalance: { increment: toNextBill } } });
+  }
+
+  if (note.stockReturned) {
+    for (const item of note.items) {
+      await tx.product.update({ where: { id: item.productId }, data: { damageStock: { increment: item.quantity } } });
+      await tx.stockMovement.create({
+        data: {
+          productId: item.productId,
+          type: 'CREDIT_NOTE_RETURN',
+          quantity: item.quantity,
+          isFreeIssue: false,
+          referenceId: note.noteNumber,
+          notes: `Taken back from ${customer.name} on credit note ${note.noteNumber} (${note.reason}) - damage / expired stock`
+        }
+      });
+    }
+  }
+
+  await tx.creditNote.update({
+    where: { id: noteId },
+    data: { appliedToBalance: money2(toBalance), addedToNextBill: toNextBill, paymentId }
+  });
+}
+
+app.get('/api/credit-notes', async (req: Request, res: Response) => {
+  try {
+    const { status, customerId, search } = req.query;
+    const where: any = {};
+    if (typeof status === 'string' && status && status !== 'ALL') where.status = status;
+    if (typeof customerId === 'string' && customerId) where.customerId = customerId;
+    if (typeof search === 'string' && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { noteNumber: { contains: q } },
+        { oldBillNumber: { contains: q } },
+        { customer: { name: { contains: q } } },
+        { customer: { code: { contains: q } } }
+      ];
+    }
+    const notes = await prisma.creditNote.findMany({ where, include: CREDIT_NOTE_INCLUDE, orderBy: { createdAt: 'desc' }, take: 500 });
+    res.json(notes);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/credit-notes', async (req: Request, res: Response) => {
+  try {
+    const auth = res.locals.auth as AuthSession | undefined;
+    const isAdmin = auth?.role === 'ADMIN';
+    const { customerId, applyTo, reason, oldBillNumber, oldBillDate, notes, items, stockReturned } = req.body || {};
+
+    const mode = String(applyTo || 'BALANCE').toUpperCase();
+    if (!['BALANCE', 'NEXT_BILL'].includes(mode)) {
+      return res.status(400).json({ error: 'Choose how to give the credit: reduce what they owe, or take it off the next bill.' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Add at least one item to the credit note.' });
+    }
+    if (items.length > 50) {
+      return res.status(400).json({ error: 'A credit note can have up to 50 items.' });
+    }
+    const ids = items.map((it: any) => String(it?.productId || ''));
+    if (ids.some((x: string) => !x)) return res.status(400).json({ error: 'Pick a product on every line.' });
+    if (new Set(ids).size !== ids.length) {
+      return res.status(400).json({ error: 'Each product can only appear once. Change the quantity instead of adding it twice.' });
+    }
+    let billDate: Date | null = null;
+    if (oldBillDate) {
+      billDate = new Date(oldBillDate);
+      if (isNaN(billDate.getTime())) return res.status(400).json({ error: 'The old bill date is not valid.' });
+      if (billDate.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ error: 'The old bill date cannot be in the future.' });
+      }
+    }
+    const reasonText = (typeof reason === 'string' && reason.trim() ? reason.trim() : 'Expired - billed before system').slice(0, 120);
+    const billNo = typeof oldBillNumber === 'string' && oldBillNumber.trim() ? oldBillNumber.trim().slice(0, 60) : null;
+    const noteText = typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 500) : null;
+
+    const customer = await prisma.customer.findUnique({ where: { id: String(customerId || '') } });
+    if (!customer || customer.code === 'WALK-IN') {
+      return res.status(400).json({ error: 'Pick the shop this credit note is for.' });
+    }
+    const products = await prisma.product.findMany({ where: { id: { in: ids } } });
+    const prodMap = new Map(products.map(p => [p.id, p]));
+
+    const lines: Array<{ productId: string; quantity: number; unitPrice: number; total: number }> = [];
+    for (const it of items) {
+      const prod = prodMap.get(String(it.productId));
+      if (!prod) return res.status(400).json({ error: 'One of the products was not found. Refresh and try again.' });
+      const qty = Number(it.quantity);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+        return res.status(400).json({ error: `Enter a whole quantity of at least 1 for "${prod.name}".` });
+      }
+      const rawPrice = it.unitPrice === undefined || it.unitPrice === null || it.unitPrice === '' ? prod.unitPrice : Number(it.unitPrice);
+      if (!Number.isFinite(rawPrice) || rawPrice < 0) {
+        return res.status(400).json({ error: `The rate for "${prod.name}" cannot be below zero.` });
+      }
+      const unitPrice = money2(rawPrice);
+      lines.push({ productId: prod.id, quantity: qty, unitPrice, total: money2(qty * unitPrice) });
+    }
+    const totalAmount = money2(lines.reduce((a, l) => a + l.total, 0));
+    if (totalAmount <= 0) return res.status(400).json({ error: 'The credit note total must be more than zero.' });
+
+    const by = await signedInName(res);
+    const created = await retryOnNumberConflict(() => prisma.$transaction(async (tx) => {
+      const noteNumber = await nextSequence(tx.creditNote, 'noteNumber', `CN-${slDateCompact()}-`, 4);
+      const note = await tx.creditNote.create({
+        data: {
+          noteNumber,
+          customerId: customer.id,
+          status: 'PENDING',
+          applyTo: mode,
+          reason: reasonText,
+          oldBillNumber: billNo,
+          oldBillDate: billDate,
+          stockReturned: stockReturned !== false,
+          totalAmount,
+          notes: noteText,
+          createdBy: by,
+          items: { create: lines }
+        }
+      });
+      // An administrator's own note needs nobody else to approve it
+      if (isAdmin) await approveCreditNote(tx, note.id, by);
+      return tx.creditNote.findUnique({ where: { id: note.id }, include: CREDIT_NOTE_INCLUDE });
+    }));
+    console.log(`[Credit Note] ${created?.noteNumber} for ${customer.name} Rs ${totalAmount} by ${by} (${created?.status})`);
+    res.json(created);
+  } catch (error: any) {
+    console.error('Error creating credit note:', error);
+    res.status(400).json({ error: error.message || 'Failed to save the credit note' });
+  }
+});
+
+app.post('/api/credit-notes/:id/approve', async (req: Request, res: Response) => {
+  try {
+    if ((res.locals.auth as AuthSession | undefined)?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an administrator can approve a credit note.', code: 'ADMIN_ONLY' });
+    }
+    const by = await signedInName(res);
+    const note = await prisma.$transaction(async (tx) => {
+      await approveCreditNote(tx, req.params.id, by);
+      return tx.creditNote.findUnique({ where: { id: req.params.id }, include: CREDIT_NOTE_INCLUDE });
+    });
+    console.log(`[Credit Note Approved] ${note?.noteNumber} by ${by}`);
+    res.json(note);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to approve the credit note' });
+  }
+});
+
+app.post('/api/credit-notes/:id/reject', async (req: Request, res: Response) => {
+  try {
+    if ((res.locals.auth as AuthSession | undefined)?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an administrator can reject a credit note.', code: 'ADMIN_ONLY' });
+    }
+    const by = await signedInName(res);
+    const why = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 200) : '';
+    const done = await prisma.creditNote.updateMany({
+      where: { id: req.params.id, status: 'PENDING' },
+      data: { status: 'REJECTED', rejectReason: why || null, cancelledBy: by, cancelledAt: new Date() }
+    });
+    if (done.count === 0) return res.status(400).json({ error: 'Only a credit note waiting for approval can be rejected.' });
+    const note = await prisma.creditNote.findUnique({ where: { id: req.params.id }, include: CREDIT_NOTE_INCLUDE });
+    console.log(`[Credit Note Rejected] ${note?.noteNumber} by ${by}`);
+    res.json(note);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to reject the credit note' });
+  }
+});
+
+// Cancel: a waiting note is simply withdrawn (office or admin). An approved one is undone (admin
+// only): the paid-down bills reopen, the next-bill credit is taken back and the bottles leave
+// damage stock. Refused when the next-bill credit has already been used on a bill.
+app.post('/api/credit-notes/:id/cancel', async (req: Request, res: Response) => {
+  try {
+    const auth = res.locals.auth as AuthSession | undefined;
+    const by = await signedInName(res);
+    const note = await prisma.$transaction(async (tx) => {
+      const cn = await tx.creditNote.findUnique({ where: { id: req.params.id }, include: { items: true, customer: true } });
+      if (!cn) throw new Error('Credit note not found.');
+      if (cn.status !== 'PENDING' && cn.status !== 'APPROVED') throw new Error('This credit note is already rejected or cancelled.');
+      if (cn.status === 'APPROVED') {
+        if (auth?.role !== 'ADMIN') throw new Error('Only an administrator can cancel an approved credit note.');
+        const creditNow = cn.customer.returnCreditBalance || 0;
+        if (cn.addedToNextBill > creditNow + 0.005) {
+          throw new Error(`Part of this credit (${cn.addedToNextBill.toFixed(2)}) has already been taken off a bill, so it cannot be cancelled. The shop's credit left is ${creditNow.toFixed(2)}.`);
+        }
+        if (cn.paymentId) {
+          const payment = await tx.customerPayment.findUnique({ where: { id: cn.paymentId } });
+          if (payment) {
+            await applyPaymentEffect(tx, payment, -1);
+            await tx.billPaymentAllocation.deleteMany({ where: { paymentId: payment.id } });
+            await tx.customerPayment.delete({ where: { id: payment.id } });
+          }
+        }
+        if (cn.addedToNextBill > 0) {
+          await tx.customer.update({ where: { id: cn.customerId }, data: { returnCreditBalance: { decrement: cn.addedToNextBill } } });
+        }
+        if (cn.stockReturned) {
+          for (const item of cn.items) {
+            const prod = await tx.product.findUnique({ where: { id: item.productId } });
+            const take = Math.min(prod?.damageStock || 0, item.quantity);
+            if (take > 0) {
+              await tx.product.update({ where: { id: item.productId }, data: { damageStock: { decrement: take } } });
+            }
+            await tx.stockMovement.create({
+              data: {
+                productId: item.productId,
+                type: 'CREDIT_NOTE_CANCEL',
+                quantity: -take,
+                isFreeIssue: false,
+                referenceId: cn.noteNumber,
+                notes: `Credit note ${cn.noteNumber} cancelled - bottles removed from damage / expired stock`
+              }
+            });
+          }
+        }
+      }
+      const done = await tx.creditNote.updateMany({
+        where: { id: cn.id, status: cn.status },
+        data: { status: 'CANCELLED', cancelledBy: by, cancelledAt: new Date() }
+      });
+      if (done.count === 0) throw new Error('This credit note was just changed by someone else. Refresh and try again.');
+      return tx.creditNote.findUnique({ where: { id: cn.id }, include: CREDIT_NOTE_INCLUDE });
+    });
+    console.log(`[Credit Note Cancelled] ${note?.noteNumber} by ${by}`);
+    res.json(note);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to cancel the credit note' });
   }
 });
 
@@ -8675,11 +8975,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
       const reqAppliedCredit = req.body.appliedCreditAmount !== undefined ? parseFloat(req.body.appliedCreditAmount) : 0;
       const customerReturnCredit = customer.returnCreditBalance || 0;
-      const appliedCreditAmount = Math.min(Math.max(0, reqAppliedCredit), customerReturnCredit);
-
       const bottleEx = parseBottleExchange(req.body.bottleExchange);
 
       const netBeforeCredit = Math.max(0, subtotal - totalDiscountAmount - returnAmount);
+      // Never more than the shop holds, nor more than this bill (the rest stays for a later bill)
+      const appliedCreditAmount = Math.min(Math.max(0, reqAppliedCredit || 0), customerReturnCredit, netBeforeCredit);
       const netTotal = Math.max(0, netBeforeCredit - appliedCreditAmount) + bottleEx.bottleChargeAmount;
 
       const isCheque = paymentMethod === 'CHEQUE';
@@ -9468,6 +9768,66 @@ app.get('/api/customers/:id/credit-status', async (req: Request, res: Response) 
   }
 });
 
+/**
+ * Pre-order lines from the items sent by the app: checks the quantity against stock that is
+ * still free (warehouse stock minus other waiting pre-orders) and works out each line total.
+ * A line discount in rupees wins over a percentage. Used when a pre-order is made and edited.
+ */
+function buildPreOrderLines(
+  items: any[],
+  prodMap: Map<string, { id: string; name: string; unit: string; unitPrice: number; currentStock: number }>,
+  reservedMap: Map<string, number>
+) {
+  return items.map((i: any) => {
+    const p = prodMap.get(i.productId);
+    if (!p) {
+      throw new Error(`Product not found: ${i.productId}`);
+    }
+    const quantity = parseInt(i.quantity, 10) || 0;
+    if (quantity <= 0) {
+      throw new Error(`Quantity for "${p.name}" must be at least 1.`);
+    }
+    const alreadyReserved = reservedMap.get(p.id) || 0;
+    const availableStock = Math.max(0, p.currentStock - alreadyReserved);
+    if (quantity > availableStock) {
+      throw new Error(`Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
+    }
+    // Track cumulative reservation within the same order
+    reservedMap.set(p.id, alreadyReserved + quantity);
+
+    const priceIn = typeof i.unitPrice === 'number' ? i.unitPrice : parseFloat(i.unitPrice);
+    if (Number.isFinite(priceIn) && priceIn < 0) {
+      throw new Error(`The price for "${p.name}" cannot be below zero.`);
+    }
+    const unitPrice = Number.isFinite(priceIn) && priceIn >= 0 ? priceIn : (p.unitPrice || 0);
+    const gross = unitPrice * quantity;
+    const discPct = Math.max(0, Math.min(100, parseFloat(i.discountPercent || 0) || 0));
+    const rawDiscAmt = parseFloat(i.discountAmount || 0) || 0;
+    const discAmt = rawDiscAmt > 0 ? Math.min(gross, rawDiscAmt) : (discPct > 0 ? (gross * discPct) / 100 : 0);
+    const lineTotal = Math.max(0, gross - discAmt);
+
+    return {
+      productId: i.productId,
+      quantity,
+      deliveredQty: 0,
+      rejectedQty: 0,
+      unitPrice,
+      discountPercent: rawDiscAmt > 0 ? 0 : discPct,
+      discountAmount: discAmt,
+      lineTotal
+    };
+  });
+}
+
+/** Whole-bill discount on a pre-order: rupees win over a percentage, never more than the bill. */
+function preOrderBillDiscount(lines: { lineTotal: number }[], discountPercentage: any, discountAmount: any) {
+  const itemsSubtotal = lines.reduce((s, it) => s + it.lineTotal, 0);
+  const billDiscPct = Math.max(0, Math.min(100, parseFloat(discountPercentage || 0) || 0));
+  const rawBillDiscAmt = parseFloat(discountAmount || 0) || 0;
+  const billDiscAmt = rawBillDiscAmt > 0 ? Math.min(itemsSubtotal, rawBillDiscAmt) : (billDiscPct > 0 ? (itemsSubtotal * billDiscPct) / 100 : 0);
+  return { billDiscPct: rawBillDiscAmt > 0 ? 0 : billDiscPct, billDiscAmt };
+}
+
 app.post('/api/pre-orders', async (req: Request, res: Response) => {
   try {
     const { customerId, lorryId, routeId, deliveryDate, source = 'REP', discountPercentage = 0, discountAmount = 0, notes, items } = req.body;
@@ -9514,46 +9874,8 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
         reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
       }
 
-      const preOrderItemsData = items.map((i: any) => {
-        const p = prodMap.get(i.productId);
-        if (!p) {
-          throw new Error(`Product not found: ${i.productId}`);
-        }
-        const quantity = parseInt(i.quantity, 10) || 0;
-        if (quantity <= 0) {
-          throw new Error(`Quantity for "${p.name}" must be at least 1.`);
-        }
-        const alreadyReserved = reservedMap.get(p.id) || 0;
-        const availableStock = Math.max(0, p.currentStock - alreadyReserved);
-        if (quantity > availableStock) {
-          throw new Error(`Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
-        }
-        // Track cumulative reservation within the same order
-        reservedMap.set(p.id, alreadyReserved + quantity);
-
-        const unitPrice = typeof i.unitPrice === 'number' && i.unitPrice >= 0 ? i.unitPrice : (p.unitPrice || 0);
-        const gross = unitPrice * quantity;
-        const discPct = Math.max(0, Math.min(100, parseFloat(i.discountPercent || 0) || 0));
-        const rawDiscAmt = parseFloat(i.discountAmount || 0) || 0;
-        const discAmt = rawDiscAmt > 0 ? Math.min(gross, rawDiscAmt) : (discPct > 0 ? (gross * discPct) / 100 : 0);
-        const lineTotal = Math.max(0, gross - discAmt);
-
-        return {
-          productId: i.productId,
-          quantity,
-          deliveredQty: 0,
-          rejectedQty: 0,
-          unitPrice,
-          discountPercent: discPct,
-          discountAmount: discAmt,
-          lineTotal
-        };
-      });
-
-      const itemsSubtotal = preOrderItemsData.reduce((s, it) => s + it.lineTotal, 0);
-      const billDiscPct = Math.max(0, Math.min(100, parseFloat(discountPercentage || 0) || 0));
-      const rawBillDiscAmt = parseFloat(discountAmount || 0) || 0;
-      const billDiscAmt = rawBillDiscAmt > 0 ? Math.min(itemsSubtotal, rawBillDiscAmt) : (billDiscPct > 0 ? (itemsSubtotal * billDiscPct) / 100 : 0);
+      const preOrderItemsData = buildPreOrderLines(items, prodMap, reservedMap);
+      const { billDiscPct, billDiscAmt } = preOrderBillDiscount(preOrderItemsData, discountPercentage, discountAmount);
 
       const defaultTomorrow = new Date();
       defaultTomorrow.setDate(defaultTomorrow.getDate() + 1);
@@ -9596,6 +9918,74 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error creating pre-order:', error);
     res.status(400).json({ error: error.message || 'Failed to create pre-order' });
+  }
+});
+
+// PUT Edit a pre-order that is still waiting (not yet loaded): items, quantities, prices, discounts
+app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { items, discountPercentage = 0, discountAmount = 0, notes, deliveryDate } = req.body;
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'A pre-order needs at least one item. To drop all items, cancel the pre-order instead.' });
+    }
+    const productIds = items.map((i: any) => i.productId);
+    if (new Set(productIds).size !== productIds.length) {
+      return res.status(400).json({ error: 'Each product can only appear once. Change the quantity instead of adding it twice.' });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const current = await tx.preOrder.findUnique({ where: { id }, select: { status: true, preOrderNumber: true } });
+      if (!current) throw new Error('Pre-order not found.');
+      if (current.status !== 'PENDING') {
+        throw new Error(current.status === 'LOADED'
+          ? 'This pre-order is already loaded on a lorry, so it cannot be edited. Change the delivered quantities when you confirm the delivery.'
+          : 'Only pre-orders that are still waiting can be edited.');
+      }
+
+      // Stock still free for this pre-order: other waiting pre-orders count, this one's old lines do not
+      const [prods, otherPending] = await Promise.all([
+        tx.product.findMany({ where: { id: { in: productIds } } }),
+        tx.preOrderItem.findMany({
+          where: { productId: { in: productIds }, preOrder: { status: 'PENDING', id: { not: id } } },
+          select: { productId: true, quantity: true }
+        })
+      ]);
+      const prodMap = new Map(prods.map(p => [p.id, p]));
+      const reservedMap = new Map<string, number>();
+      for (const pi of otherPending) {
+        reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+      }
+      const lines = buildPreOrderLines(items, prodMap, reservedMap);
+      const { billDiscPct, billDiscAmt } = preOrderBillDiscount(lines, discountPercentage, discountAmount);
+
+      // Still waiting at the moment of saving (not loaded by someone else meanwhile)
+      const claimed = await tx.preOrder.updateMany({
+        where: { id, status: 'PENDING' },
+        data: {
+          discountPercentage: billDiscPct,
+          discountAmount: billDiscAmt,
+          ...(notes !== undefined ? { notes: notes ? String(notes).trim() : null } : {}),
+          ...(deliveryDate ? { deliveryDate: new Date(deliveryDate) } : {})
+        }
+      });
+      if (claimed.count === 0) throw new Error('This pre-order was just loaded or changed. Refresh and try again.');
+
+      await tx.preOrderItem.deleteMany({ where: { preOrderId: id } });
+      await tx.preOrderItem.createMany({ data: lines.map(l => ({ ...l, preOrderId: id })) });
+
+      return tx.preOrder.findUniqueOrThrow({
+        where: { id },
+        include: { customer: { include: { route: true } }, lorry: true, items: { include: { product: true } } }
+      });
+    });
+
+    const editor = res.locals.auth as AuthSession | undefined;
+    console.log(`[Pre-Order Edited] ${updated.preOrderNumber} by ${editor?.id || 'unknown'}`);
+    res.json(updated);
+  } catch (error: any) {
+    console.error('Error editing pre-order:', error);
+    res.status(400).json({ error: error.message || 'Failed to save the pre-order' });
   }
 });
 
@@ -9778,7 +10168,7 @@ app.post('/api/pre-orders/load-lorry', async (req: Request, res: Response) => {
 app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false, lorryId, chequeNumber, bankName, chequeDate } = req.body;
+    const { items, confirmedBy, notes, paymentMethod = 'CASH', cashReceived, keepReturnsInLorry = false, lorryId, chequeNumber, bankName, chequeDate, applyReturnCredit } = req.body;
 
     const method = String(paymentMethod || 'CASH').toUpperCase();
     if (!['CASH', 'CREDIT', 'PARTIAL', 'CHEQUE'].includes(method)) {
@@ -9966,7 +10356,11 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         const billDiscAmt = billDiscPct > 0
           ? (itemsSubtotal * billDiscPct) / 100
           : Math.min(itemsSubtotal, po.discountAmount || 0);
-        const finalNetTotal = Math.max(0, itemsSubtotal - billDiscAmt);
+        const afterBillDiscount = Math.max(0, itemsSubtotal - billDiscAmt);
+        // The shop's credit (credit notes, earlier returns) taken off this bill when asked for
+        const creditHeld = applyReturnCredit === true && po.customer?.code !== 'WALK-IN' ? (po.customer?.returnCreditBalance || 0) : 0;
+        const appliedCreditAmount = Math.round(Math.min(Math.max(0, creditHeld), afterBillDiscount) * 100) / 100;
+        const finalNetTotal = Math.max(0, afterBillDiscount - appliedCreditAmount);
 
         // CASH and CHEQUE pay the whole bill (a cheque stays PENDING in Cheque Management until it
         // clears; a bounce re-opens the bill). PARTIAL: the cash entered now, the rest on credit.
@@ -9994,6 +10388,7 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             subtotal: itemsSubtotal,
             discountPercentage: billDiscPct,
             discountAmount: billDiscAmt,
+            appliedCreditAmount,
             netTotal: finalNetTotal,
             cashReceived: isCheque ? 0 : paid,
             paidAmount: paid,
@@ -10063,6 +10458,12 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
           await tx.customer.update({
             where: { id: po.customerId },
             data: { outstandingBalance: { increment: balance } }
+          });
+        }
+        if (appliedCreditAmount > 0) {
+          await tx.customer.update({
+            where: { id: po.customerId },
+            data: { returnCreditBalance: { decrement: appliedCreditAmount } }
           });
         }
       }
@@ -11081,7 +11482,7 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
     const startDate = from ? new Date(from as string) : new Date(new Date().setHours(0, 0, 0, 0));
     const endDate = to ? new Date(to as string) : new Date(new Date().setHours(23, 59, 59, 999));
 
-    const [orders, lorries, periodExpenses] = await Promise.all([
+    const [orders, lorries, periodExpenses, periodCreditNotes] = await Promise.all([
       prisma.order.findMany({
         where: {
           status: { not: 'CANCELLED' },
@@ -11113,6 +11514,10 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
           }
         },
         include: { lorry: true }
+      }),
+      prisma.creditNote.findMany({
+        where: { status: 'APPROVED', approvedAt: { gte: startDate, lte: endDate } },
+        select: { appliedToBalance: true, approvedAt: true }
       })
     ]);
 
@@ -11322,7 +11727,10 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
     }, 0);
 
     // Process Operating Expenditures (OPEX)
-    const totalExpenses = periodExpenses.reduce((acc, exp) => acc + exp.amount, 0);
+    // Credit notes that paid down a shop's balance (e.g. expired stock sold before this system).
+    // The part taken off a later bill already shows as a smaller bill, so it is not counted again.
+    const creditNoteWriteOff = periodCreditNotes.reduce((acc, cn) => acc + (cn.appliedToBalance || 0), 0);
+    const totalExpenses = periodExpenses.reduce((acc, exp) => acc + exp.amount, 0) + creditNoteWriteOff;
     const netOperatingProfit = grossProfit - totalExpenses;
     const netProfitMargin = netRevenue > 0 ? (netOperatingProfit / netRevenue) * 100 : 0;
 
@@ -11357,6 +11765,21 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
         dailyMap.set(dateKey, dayStat);
       }
       (dayStat as any).expenses = ((dayStat as any).expenses || 0) + exp.amount;
+    }
+
+    if (creditNoteWriteOff > 0) {
+      overheadExpenses += creditNoteWriteOff;
+      expenseCategoryMap.set('Credit notes (expired stock)', { category: 'Credit notes (expired stock)', amount: creditNoteWriteOff, count: periodCreditNotes.filter(cn => (cn.appliedToBalance || 0) > 0).length });
+      for (const cn of periodCreditNotes) {
+        if (!cn.approvedAt || !(cn.appliedToBalance > 0)) continue;
+        const dateKey = cn.approvedAt.toISOString().slice(0, 10);
+        let dayStat = dailyMap.get(dateKey);
+        if (!dayStat) {
+          dayStat = { date: dateKey, revenue: 0, cost: 0, profit: 0, margin: 0 };
+          dailyMap.set(dateKey, dayStat);
+        }
+        (dayStat as any).expenses = ((dayStat as any).expenses || 0) + cn.appliedToBalance;
+      }
     }
 
     // Compute margins and net channel profit for channels

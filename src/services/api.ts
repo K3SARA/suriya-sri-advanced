@@ -921,12 +921,19 @@ export const PreOrderService = {
   }) => api.post<PreOrder>('/pre-orders', payload).then(r => r.data),
   loadLorry: (payload: { lorryId: string; preOrderIds: string[]; notes?: string }) =>
     api.post<{ loadingNumber: string; loadingId: string; loadedPreOrdersCount: number; totalUnitsLoaded: number }>('/pre-orders/load-lorry', payload).then(r => r.data),
-  confirm: (id: string, payload: { items: { productId: string; deliveredQty: number }[]; paymentMethod?: 'CASH' | 'CREDIT' | 'PARTIAL' | 'CHEQUE'; cashReceived?: number; chequeNumber?: string; bankName?: string; chequeDate?: string; keepReturnsInLorry?: boolean; confirmedBy?: string; notes?: string; lorryId?: string }) =>
+  confirm: (id: string, payload: { items: { productId: string; deliveredQty: number }[]; paymentMethod?: 'CASH' | 'CREDIT' | 'PARTIAL' | 'CHEQUE'; cashReceived?: number; chequeNumber?: string; bankName?: string; chequeDate?: string; keepReturnsInLorry?: boolean; confirmedBy?: string; notes?: string; lorryId?: string; applyReturnCredit?: boolean }) =>
     api.post<{ preOrder: PreOrder; order?: any; totalDelivered: number; totalRejected: number }>(`/pre-orders/${id}/confirm`, payload).then(r => r.data),
   fulfill: (id: string, payload?: { orderId?: string }) =>
     api.post<PreOrder>(`/pre-orders/${id}/fulfill`, payload).then(r => r.data),
   cancel: (id: string, reason?: string) =>
     api.patch<PreOrder>(`/pre-orders/${id}/cancel`, { reason }).then(r => r.data),
+  /** Edit a pre-order that is still waiting: items, quantities, prices and discounts */
+  update: (id: string, payload: {
+    items: { productId: string; quantity: number; unitPrice: number; discountPercent?: number; discountAmount?: number }[];
+    discountAmount?: number;
+    notes?: string;
+    deliveryDate?: string;
+  }) => api.put<PreOrder>(`/pre-orders/${id}`, payload).then(r => r.data),
 };
 
 export const RepAttendanceService = {
@@ -979,4 +986,54 @@ export interface BillingNotice {
 
 export const BillingNoticeService = {
   get: () => api.get<BillingNotice>('/system/billing-notice').then(r => r.data)
+};
+
+export type CreditNoteStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type CreditNoteApplyTo = 'BALANCE' | 'NEXT_BILL';
+
+export interface CreditNote {
+  id: string;
+  noteNumber: string;
+  customerId: string;
+  customer: {
+    id: string; code: string; name: string; phone: string; deliveryAddress: string; city: string;
+    outstandingBalance: number; returnCreditBalance: number;
+  };
+  status: CreditNoteStatus;
+  applyTo: CreditNoteApplyTo;
+  reason: string;
+  oldBillNumber?: string | null;
+  oldBillDate?: string | null;
+  stockReturned: boolean;
+  totalAmount: number;
+  appliedToBalance: number;
+  addedToNextBill: number;
+  notes?: string | null;
+  createdBy?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAt?: string | null;
+  createdAt: string;
+  items: { id: string; productId: string; quantity: number; unitPrice: number; total: number; product: { id: string; name: string; sku: string; unit: string } }[];
+}
+
+/** Credit notes: money given back to a shop, e.g. for expired bottles sold before this system */
+export const CreditNoteService = {
+  list: (params?: { status?: string; customerId?: string; search?: string }) =>
+    api.get<CreditNote[]>('/credit-notes', { params }).then(r => r.data),
+  create: (payload: {
+    customerId: string;
+    applyTo: CreditNoteApplyTo;
+    reason?: string;
+    oldBillNumber?: string;
+    oldBillDate?: string;
+    stockReturned?: boolean;
+    notes?: string;
+    items: { productId: string; quantity: number; unitPrice: number }[];
+  }) => api.post<CreditNote>('/credit-notes', payload).then(r => r.data),
+  approve: (id: string) => api.post<CreditNote>(`/credit-notes/${id}/approve`).then(r => r.data),
+  reject: (id: string, reason?: string) => api.post<CreditNote>(`/credit-notes/${id}/reject`, { reason }).then(r => r.data),
+  cancel: (id: string) => api.post<CreditNote>(`/credit-notes/${id}/cancel`).then(r => r.data)
 };

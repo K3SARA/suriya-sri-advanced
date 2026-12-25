@@ -527,7 +527,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
                 {activeOrder.appliedCreditAmount !== undefined && activeOrder.appliedCreditAmount > 0 && (
                   <div className="flex justify-between font-bold text-amber-800">
-                    <span>Prior Return Credit:</span>
+                    <span>Less: Shop Credit (credit note / returns):</span>
                     <span>-{formatMoney(activeOrder.appliedCreditAmount)}</span>
                   </div>
                 )}

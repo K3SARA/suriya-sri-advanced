@@ -385,6 +385,11 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                       🍾 {c.emptyBottleBalance} Bottles Owed
                     </span>
                   )}
+                  {(c.returnCreditBalance || 0) > 0 && (
+                    <span className="mt-1 block w-fit px-2 py-0.5 rounded-lg bg-violet-50 border border-violet-200/80 text-violet-800 text-xs font-bold" title="Comes off their next bill">
+                      Credit {formatMoney(c.returnCreditBalance || 0)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5">

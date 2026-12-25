@@ -43,6 +43,7 @@ model Product {
   orderReturns       OrderReturn[]
   preOrderItems      PreOrderItem[]
   priceTiers         ProductPriceTier[]
+  creditNoteItems    CreditNoteItem[]
   recipes            Recipe[]            @relation("ProductRecipes")
   recipeItems        RecipeItem[]        @relation("RecipeComponents")
   productionRunItems ProductionRunItem[] @relation("RunConsumedItems")
@@ -239,6 +240,7 @@ model Customer {
   visits   CustomerVisit[]
   preOrders PreOrder[]
   bottleTransactions CustomerBottleTransaction[]
+  creditNotes CreditNote[]
 }
 
 // --------------------------------------------------------
@@ -380,6 +382,53 @@ model OrderReturn {
 
   @@index([orderId])
   @@index([productId])
+}
+
+// --------------------------------------------------------
+// 4.2 CREDIT NOTES (e.g. expired stock from bills made before this system)
+// --------------------------------------------------------
+model CreditNote {
+  id               String    @id @default(uuid())
+  noteNumber       String    @unique // e.g. "CN-20261225-0001"
+  customerId       String
+  customer         Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  status           String    @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  applyTo          String    @default("BALANCE") // BALANCE (reduce what they owe) | NEXT_BILL (taken off their next bill)
+  reason           String    @default("Expired - billed before system")
+  oldBillNumber    String?   // Paper bill the goods were sold on
+  oldBillDate      DateTime?
+  stockReturned    Boolean   @default(true) // Bottles taken back (go to damage / expired stock)
+  totalAmount      Float
+  appliedToBalance Float     @default(0) // Part that paid down what the customer owed
+  addedToNextBill  Float     @default(0) // Part added to the customer's credit for a later bill
+  paymentId        String?   // RETURN_CREDIT receipt made for the balance part
+  notes            String?
+  createdBy        String?
+  approvedBy       String?
+  approvedAt       DateTime?
+  rejectReason     String?
+  cancelledBy      String?
+  cancelledAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  items CreditNoteItem[]
+
+  @@index([customerId])
+  @@index([status, createdAt])
+}
+
+model CreditNoteItem {
+  id           String     @id @default(uuid())
+  creditNoteId String
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id])
+  quantity     Int
+  unitPrice    Float
+  total        Float
+
+  @@index([creditNoteId])
 }
 
 // --------------------------------------------------------

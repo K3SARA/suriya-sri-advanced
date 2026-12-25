@@ -309,7 +309,7 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
   }
 
   if (order.appliedCreditAmount && order.appliedCreditAmount > 0) {
-    addLine(padTwoColumns('Prior Return Credit Applied:', `-Rs.${order.appliedCreditAmount.toFixed(2)}`));
+    addLine(padTwoColumns('Less Shop Credit:', `-Rs.${order.appliedCreditAmount.toFixed(2)}`));
   }
 
   if (order.bottleChargeAmount && order.bottleChargeAmount > 0) {

@@ -22,6 +22,7 @@ import {
   MapPin,
   Landmark,
   Clock,
+  FileMinus,
   X
 } from 'lucide-react';
 import { User } from '../types';
@@ -86,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'customers', label: 'Customers', icon: Users },
         { id: 'cheques', label: 'Cheques', icon: CreditCard },
+        { id: 'credit-notes', label: 'Credit Notes', icon: FileMinus },
         { id: 'expenses', label: 'Expenses', icon: TrendingDown },
         { id: 'bank-controller', label: 'Bank Accounts', icon: Landmark },
         { id: 'hr-payroll', label: 'Staff & Salaries', icon: Briefcase },
