@@ -292,6 +292,53 @@ app.use('/api', async (req, res, next) => {
   }
 });
 
+// Service payment notice (from the software provider), shown only to office and admin logins.
+// Change the dates here, or on the server with environment variables:
+//   BILLING_NOTICE=off           hides the notice (set this once the payment is received)
+//   BILLING_DUE_DATE=2026-12-28  payment due date (YYYY-MM-DD, Sri Lanka date)
+//   BILLING_GRACE_DAYS=2         extra days after the due date before service is paused
+//   BILLING_CONTACT_NAME / BILLING_CONTACT_PHONE   who to contact (shown as a call button)
+const BILLING_NOTICE = {
+  enabled: (process.env.BILLING_NOTICE || 'on').trim().toLowerCase() !== 'off',
+  dueDate: (process.env.BILLING_DUE_DATE || '2026-12-28').trim(),
+  graceDays: Math.max(0, Number.parseInt(process.env.BILLING_GRACE_DAYS || '2', 10) || 0),
+  // Start showing the notice this many days before the due date
+  showDaysBefore: 14,
+  contactName: (process.env.BILLING_CONTACT_NAME || '').trim(),
+  contactPhone: (process.env.BILLING_CONTACT_PHONE || '').trim()
+};
+
+app.get('/api/system/billing-notice', (_req: Request, res: Response) => {
+  const auth = res.locals.auth as AuthSession | undefined;
+  const officeOrAdmin = auth?.kind === 'user' && (auth.role === 'ADMIN' || auth.role === 'OFFICE');
+  if (!BILLING_NOTICE.enabled || !officeOrAdmin || !/^\d{4}-\d{2}-\d{2}$/.test(BILLING_NOTICE.dueDate)) {
+    return res.json({ active: false });
+  }
+  // Whole calendar days, counted on the Sri Lanka date (UTC+5:30)
+  const DAY = 24 * 60 * 60 * 1000;
+  const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const asDay = (d: string) => Date.parse(d + 'T00:00:00Z');
+  const graceEndDate = new Date(asDay(BILLING_NOTICE.dueDate) + BILLING_NOTICE.graceDays * DAY).toISOString().slice(0, 10);
+  const pauseDate = new Date(asDay(graceEndDate) + DAY).toISOString().slice(0, 10);
+  const daysToDue = Math.round((asDay(BILLING_NOTICE.dueDate) - asDay(today)) / DAY);
+  const daysLeft = Math.round((asDay(graceEndDate) - asDay(today)) / DAY);
+  if (daysToDue > BILLING_NOTICE.showDaysBefore) return res.json({ active: false });
+  const phase = daysToDue >= 0 ? 'DUE_SOON' : daysLeft >= 0 ? 'GRACE' : 'OVERDUE';
+  res.json({
+    active: true,
+    phase,
+    today,
+    dueDate: BILLING_NOTICE.dueDate,
+    graceDays: BILLING_NOTICE.graceDays,
+    graceEndDate,
+    pauseDate,
+    daysToDue,
+    daysLeft: Math.max(0, daysLeft),
+    contactName: BILLING_NOTICE.contactName || null,
+    contactPhone: BILLING_NOTICE.contactPhone || null
+  });
+});
+
 // System Settings Helper & Defaults
 // Settings live in the database (AppConfig "settings") so they survive Railway
 // redeploys and work inside the packaged desktop app. A legacy settings.json is

@@ -961,3 +961,22 @@ export const BottleService = {
     }>('/reports/empty-bottles').then(r => r.data),
 };
 
+
+/** Service payment notice from the software provider (office and admin logins only). */
+export interface BillingNotice {
+  active: boolean;
+  phase?: 'DUE_SOON' | 'GRACE' | 'OVERDUE';
+  today?: string;
+  dueDate?: string;
+  graceDays?: number;
+  graceEndDate?: string;
+  pauseDate?: string;
+  daysToDue?: number;
+  daysLeft?: number;
+  contactName?: string | null;
+  contactPhone?: string | null;
+}
+
+export const BillingNoticeService = {
+  get: () => api.get<BillingNotice>('/system/billing-notice').then(r => r.data)
+};

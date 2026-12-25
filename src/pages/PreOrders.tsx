@@ -1,4 +1,5 @@
 import { printHtml } from '../utils/printHtml';
+import { bundleText, bundleTotals } from '../utils/bundles';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
@@ -240,6 +241,18 @@ export const PreOrders: React.FC = () => {
 
   const hasShortageInLoad = morningPickingList.some(item => item.warehouseStock < item.qty);
 
+  // Full bundles and loose bottles in each list (only bottle sizes that come in bundles)
+  const bundlesText = (t: { bundles: number; singles: number }) =>
+    `${t.bundles} bundle${t.bundles === 1 ? '' : 's'}${t.singles > 0 ? ` + ${t.singles} single${t.singles === 1 ? '' : 's'}` : ''}`;
+  const itemWiseBundleTotals = useMemo(
+    () => bundleTotals(itemWiseSummary.map(r => ({ qty: r.totalQty, name: r.name }))),
+    [itemWiseSummary]
+  );
+  const pickingBundleTotals = useMemo(
+    () => bundleTotals(morningPickingList.map(r => ({ qty: r.qty, name: r.name }))),
+    [morningPickingList]
+  );
+
   // Handlers
   const handleCreatePreOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -349,6 +362,7 @@ export const PreOrders: React.FC = () => {
                 <th>SKU</th>
                 <th>Product Name</th>
                 <th class="num">Load Qty</th>
+                <th class="center">Bundles</th>
                 <th class="num">Warehouse Stock</th>
               </tr>
             </thead>
@@ -359,12 +373,14 @@ export const PreOrders: React.FC = () => {
                   <td style="font-family:monospace;">${item.sku || '—'}</td>
                   <td><strong>${item.name}</strong></td>
                   <td class="num">${item.qty} ${item.unit}</td>
+                  <td class="center"><strong>${bundleText(item.qty, item.name)}</strong></td>
                   <td class="num">${item.warehouseStock} ${item.unit}</td>
                 </tr>
               `).join('')}
               <tr class="total-row">
                 <td colspan="3" style="text-align:right;">TOTAL ITEMS: ${morningPickingList.length} SKUs</td>
                 <td class="num">${totalUnits} Units</td>
+                <td class="center">${bundlesText(pickingBundleTotals)}</td>
                 <td></td>
               </tr>
             </tbody>
@@ -399,6 +415,7 @@ export const PreOrders: React.FC = () => {
         </td>
         <td style="text-align:center;">${row.orderCount}</td>
         <td style="text-align:center;font-family:monospace;font-weight:700;">${row.totalQty} ${row.unit}</td>
+        <td style="text-align:center;font-weight:700;">${bundleText(row.totalQty, row.name)}</td>
         <td style="text-align:center;font-family:monospace;color:#047857;">${row.avail} ${row.unit}</td>
         <td style="text-align:right;font-family:monospace;font-weight:700;">${formatMoney(row.totalValue)}</td>
       </tr>`
@@ -445,6 +462,7 @@ export const PreOrders: React.FC = () => {
                 <th style="text-align:left;">Product</th>
                 <th style="text-align:center;">Orders</th>
                 <th style="text-align:center;">Pre-Ordered Qty</th>
+                <th style="text-align:center;">Bundles</th>
                 <th style="text-align:center;">Remaining Free Stock</th>
                 <th style="text-align:right;">Est. Value</th>
               </tr>
@@ -454,6 +472,7 @@ export const PreOrders: React.FC = () => {
               <tr>
                 <td colspan="3" style="text-align:right;">TOTAL (${itemWiseSummary.length} items)</td>
                 <td style="text-align:center;font-family:monospace;">${totalQtySum} units</td>
+                <td style="text-align:center;">${bundlesText(itemWiseBundleTotals)}</td>
                 <td></td>
                 <td style="text-align:right;font-family:monospace;">${formatMoney(totalValueSum)}</td>
               </tr>
@@ -507,7 +526,7 @@ export const PreOrders: React.FC = () => {
             .terms { padding-left: 18px; font-size: 11px; margin: 10px 0 24px; }
             .sigs { display: flex; justify-content: space-between; padding: 24px 24px 0; text-align: center; font-size: 11px; }
             .sig { width: 170px; border-top: 1px dotted #475569; padding-top: 5px; }
-            .footer { text-align: center; font-size: 11px; margin-top: 20px; line-height: 1.5; }
+            .footer { text-align: center; font-size: 10px; color: #64748b; margin-top: 20px; }
           </style>
         </head>
         <body>
@@ -584,12 +603,7 @@ export const PreOrders: React.FC = () => {
             <div class="sig">P.S.R / Rep Signature</div>
           </div>
 
-          <div class="footer">
-            <strong>SURIYA SRI HOLDINGS Pvt Ltd</strong><br/>
-            431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA<br/>
-            077 022 2802 / 077 161 6370 / 075 777 8222<br/>
-            suriyasriholdings@gmail.com
-          </div>
+          <div class="footer">Powered by J&amp;co Software Solutions - 0770654279</div>
         </body>
       </html>
     `);
@@ -973,6 +987,7 @@ export const PreOrders: React.FC = () => {
                         <th className="py-3 px-4">Product</th>
                         <th className="py-3 px-4 text-center">Orders</th>
                         <th className="py-3 px-4 text-center">Pre-Ordered Qty</th>
+                        <th className="py-3 px-4 text-center">Bundles</th>
                         <th className="py-3 px-4 text-center">Remaining Free Stock</th>
                         <th className="py-3 px-4 text-right">Est. Value</th>
                       </tr>
@@ -990,6 +1005,9 @@ export const PreOrders: React.FC = () => {
                               {row.totalQty} {row.unit}
                             </span>
                           </td>
+                          <td className="py-3 px-4 text-center font-semibold text-indigo-700 whitespace-nowrap">
+                            {bundleText(row.totalQty, row.name)}
+                          </td>
                           <td className="py-3 px-4 text-center font-mono text-emerald-700 font-semibold">
                             {row.avail} {row.unit}
                           </td>
@@ -999,6 +1017,15 @@ export const PreOrders: React.FC = () => {
                         </tr>
                       ))}
                     </tbody>
+                    {(itemWiseBundleTotals.bundles > 0 || itemWiseBundleTotals.singles > 0) && (
+                      <tfoot>
+                        <tr className="border-t border-slate-200 bg-slate-50/60 text-xs font-bold text-slate-700">
+                          <td className="py-3 px-4" colSpan={3}>Total to load</td>
+                          <td className="py-3 px-4 text-center text-indigo-700 whitespace-nowrap">{bundlesText(itemWiseBundleTotals)}</td>
+                          <td colSpan={2} />
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )
@@ -1216,6 +1243,7 @@ export const PreOrders: React.FC = () => {
                       <tr>
                         <th className="py-2.5 px-3">Product</th>
                         <th className="py-2.5 px-3 text-center">Load Qty</th>
+                        <th className="py-2.5 px-3 text-center">Bundles</th>
                         <th className="py-2.5 px-3 text-right">Stock</th>
                       </tr>
                     </thead>
@@ -1228,6 +1256,9 @@ export const PreOrders: React.FC = () => {
                             <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
                               {item.qty} {item.unit}
                             </td>
+                            <td className="py-2.5 px-3 text-center font-semibold text-indigo-700">
+                              {bundleText(item.qty, item.name)}
+                            </td>
                             <td className={`py-2.5 px-3 text-right font-mono font-semibold ${ok ? 'text-emerald-600' : 'text-rose-600'}`}>
                               {item.warehouseStock}
                             </td>
@@ -1235,6 +1266,15 @@ export const PreOrders: React.FC = () => {
                         );
                       })}
                     </tbody>
+                    {(pickingBundleTotals.bundles > 0 || pickingBundleTotals.singles > 0) && (
+                      <tfoot>
+                        <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-700">
+                          <td className="py-2.5 px-3" colSpan={2}>Total to load</td>
+                          <td className="py-2.5 px-3 text-center text-indigo-700">{bundlesText(pickingBundleTotals)}</td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}

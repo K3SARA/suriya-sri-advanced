@@ -37,6 +37,7 @@ import { BankController } from './pages/BankController';
 import { PreOrders } from './pages/PreOrders';
 import { InvoiceModal } from './components/InvoiceModal';
 import { ChangePasswordScreen } from './components/ChangePasswordScreen';
+import { BillingNotice, BILLING_NOTICE_AFTER_LOGIN_KEY } from './components/BillingNotice';
 import { AUTH_EXPIRED_EVENT } from './services/api';
 import { Capacitor } from '@capacitor/core';
 import { canOpenTab, isOfficeUser } from './utils/access';
@@ -177,6 +178,8 @@ export const AppContent: React.FC = () => {
           try {
             sessionStorage.removeItem('rep_hide_next_stop_card');
             sessionStorage.removeItem('rep_hide_route_strip_card');
+            // Office and admin: open the payment reminder (if there is one) right after login
+            sessionStorage.setItem(BILLING_NOTICE_AFTER_LOGIN_KEY, '1');
           } catch { }
           setCurrentUser(user);
         }}
@@ -329,6 +332,9 @@ export const AppContent: React.FC = () => {
             </span>
           </div>
         </header>
+
+        {/* Service payment reminder (office and admin only; the server decides if it shows) */}
+        <BillingNotice userId={currentUser.id} />
 
         {/* Dynamic Page Views with bottom padding for mobile bar */}
         <div className={`flex-1 ${activeTab === 'fleet-map' ? 'h-full overflow-hidden flex flex-col' : 'overflow-y-auto'} pb-16 md:pb-0`}>
