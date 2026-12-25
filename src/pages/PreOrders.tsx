@@ -92,6 +92,8 @@ export const PreOrders: React.FC = () => {
   const [editDeliveryDate, setEditDeliveryDate] = useState<string>('');
   const [editAddProductId, setEditAddProductId] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  // Loaded pre-orders: how much of each product the lorry can give this order (null while loading)
+  const [editLorryLimits, setEditLorryLimits] = useState<Record<string, number> | null>(null);
 
   // Step 1 Create Form State
   const [formCustomerId, setFormCustomerId] = useState<string>('');
@@ -305,6 +307,12 @@ export const PreOrders: React.FC = () => {
 
   const openEditPreOrder = (po: PreOrder) => {
     setEditTarget(po);
+    setEditLorryLimits(null);
+    if (po.status === 'LOADED') {
+      PreOrderService.editLimits(po.id)
+        .then(r => setEditLorryLimits(r.limits))
+        .catch(err => showToast('error', err.response?.data?.error || 'Could not read the lorry stock.'));
+    }
     setEditLines(po.items.map(it => {
       const prod = products.find(p => p.id === it.productId) || it.product;
       return {
@@ -326,6 +334,8 @@ export const PreOrders: React.FC = () => {
 
   // Most this pre-order can take of a product: stock still free, plus what this pre-order already holds
   const editMaxQty = (productId: string) => {
+    // Loaded: the lorry's stock (it already includes what this order holds)
+    if (editTarget?.status === 'LOADED') return editLorryLimits?.[productId] ?? 0;
     const held = editTarget?.items.filter(i => i.productId === productId).reduce((s, i) => s + i.quantity, 0) || 0;
     const prod = products.find(p => p.id === productId);
     const free = availMap.get(productId)?.availableForPreOrder ?? (prod?.currentStock || 0);
@@ -356,7 +366,9 @@ export const PreOrders: React.FC = () => {
       const qty = parseInt(l.quantity, 10) || 0;
       if (qty <= 0) return showToast('error', `Enter a quantity of at least 1 for ${l.name}, or remove it.`);
       const max = editMaxQty(l.productId);
-      if (qty > max) return showToast('error', `Only ${max} ${l.unit} of ${l.name} can be pre-ordered.`);
+      if (qty > max) return showToast('error', editTarget.status === 'LOADED'
+        ? `Only ${max} ${l.unit} of ${l.name} are on the lorry for this order.`
+        : `Only ${max} ${l.unit} of ${l.name} can be pre-ordered.`);
       if ((parseFloat(l.unitPrice) || 0) < 0) return showToast('error', `The price for ${l.name} cannot be below zero.`);
     }
     try {
@@ -1517,6 +1529,15 @@ export const PreOrders: React.FC = () => {
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => openEditPreOrder(po)}
+                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                title="Edit items, quantities, prices and discounts"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handlePrintPreOrderA4(po)}
                                 className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                                 title="Print pre-order bill"
@@ -1621,6 +1642,11 @@ export const PreOrders: React.FC = () => {
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {editTarget.customer?.name} &bull; Change quantities, prices and discounts, or add and remove items.
                 </p>
+                {editTarget.status === 'LOADED' && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mt-1.5">
+                    Already on lorry {editTarget.lorry?.vehicleNumber || ''}. Max is what the lorry has for this order. If you lower a quantity or remove an item, those bottles go back to warehouse stock when you save.
+                  </p>
+                )}
               </div>
               <button type="button" onClick={() => setEditTarget(null)} className="text-slate-500 hover:text-slate-700 p-1 rounded-xl cursor-pointer" aria-label="Close">
                 <X className="w-5 h-5" />
@@ -1651,7 +1677,13 @@ export const PreOrders: React.FC = () => {
                       <tr key={l.productId}>
                         <td className="py-2 px-4">
                           <div className="font-semibold text-slate-900">{l.name}</div>
-                          <div className={`text-xs ${tooMany ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>Max {max} {l.unit}</div>
+                          <div className={`text-xs ${tooMany ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>
+                            {editTarget.status === 'LOADED' && editLorryLimits === null ? 'Checking lorry…' : `Max ${max} ${l.unit}${editTarget.status === 'LOADED' ? ' on lorry' : ''}`}
+                          </div>
+                          {editTarget.status === 'LOADED' && (() => {
+                            const was = editTarget.items.filter(i => i.productId === l.productId).reduce((s, i) => s + i.quantity, 0);
+                            return was > qty && qty > 0 ? <div className="text-xs text-amber-700 font-semibold">{was - qty} back to warehouse</div> : null;
+                          })()}
                         </td>
                         <td className="py-2 px-2">
                           <input type="number" min={1} max={max} value={l.quantity}
@@ -1697,7 +1729,7 @@ export const PreOrders: React.FC = () => {
                   {products
                     .filter(p => !editLines.some(l => l.productId === p.id) && editMaxQty(p.id) > 0)
                     .map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} free)</option>
+                      <option key={p.id} value={p.id}>{p.name} ({editMaxQty(p.id)} {p.unit} {editTarget.status === 'LOADED' ? 'on lorry' : 'free'})</option>
                     ))}
                 </select>
                 <button type="button" disabled={!editAddProductId}

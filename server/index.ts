@@ -9776,7 +9776,8 @@ app.get('/api/customers/:id/credit-status', async (req: Request, res: Response) 
 function buildPreOrderLines(
   items: any[],
   prodMap: Map<string, { id: string; name: string; unit: string; unitPrice: number; currentStock: number }>,
-  reservedMap: Map<string, number>
+  reservedMap: Map<string, number>,
+  stockPlace: 'warehouse' | 'lorry' = 'warehouse'
 ) {
   return items.map((i: any) => {
     const p = prodMap.get(i.productId);
@@ -9790,7 +9791,9 @@ function buildPreOrderLines(
     const alreadyReserved = reservedMap.get(p.id) || 0;
     const availableStock = Math.max(0, p.currentStock - alreadyReserved);
     if (quantity > availableStock) {
-      throw new Error(`Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
+      throw new Error(stockPlace === 'lorry'
+        ? `Not enough "${p.name}" on the lorry. This order can take up to ${availableStock} ${p.unit}, requested: ${quantity}.`
+        : `Insufficient stock for "${p.name}". Available for pre-order: ${availableStock} ${p.unit}, requested: ${quantity}.`);
     }
     // Track cumulative reservation within the same order
     reservedMap.set(p.id, alreadyReserved + quantity);
@@ -9922,6 +9925,30 @@ app.post('/api/pre-orders', async (req: Request, res: Response) => {
 });
 
 // PUT Edit a pre-order that is still waiting (not yet loaded): items, quantities, prices, discounts
+// Most of each product an edited pre-order can take. Waiting: warehouse stock still free plus what
+// it holds. Loaded: what is on its lorry, less what the other loaded pre-orders on that lorry hold.
+app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) => {
+  try {
+    const po = await prisma.preOrder.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, lorryId: true } });
+    if (!po) return res.status(404).json({ error: 'Pre-order not found.' });
+    if (po.status !== 'LOADED' || !po.lorryId) return res.json({ place: 'warehouse', limits: {} });
+    const [rows, otherLoaded] = await Promise.all([
+      prisma.lorryStock.findMany({ where: { lorryId: po.lorryId } }),
+      prisma.preOrderItem.findMany({
+        where: { preOrder: { status: 'LOADED', lorryId: po.lorryId, id: { not: po.id } } },
+        select: { productId: true, quantity: true }
+      })
+    ]);
+    const held = new Map<string, number>();
+    for (const pi of otherLoaded) held.set(pi.productId, (held.get(pi.productId) || 0) + pi.quantity);
+    const limits: Record<string, number> = {};
+    for (const r of rows) limits[r.productId] = Math.max(0, r.quantity - (held.get(r.productId) || 0));
+    res.json({ place: 'lorry', limits });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
@@ -9935,33 +9962,43 @@ app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      const current = await tx.preOrder.findUnique({ where: { id }, select: { status: true, preOrderNumber: true } });
+      const current = await tx.preOrder.findUnique({ where: { id }, include: { items: { include: { product: true } }, customer: true } });
       if (!current) throw new Error('Pre-order not found.');
-      if (current.status !== 'PENDING') {
-        throw new Error(current.status === 'LOADED'
-          ? 'This pre-order is already loaded on a lorry, so it cannot be edited. Change the delivered quantities when you confirm the delivery.'
-          : 'Only pre-orders that are still waiting can be edited.');
+      if (current.status !== 'PENDING' && current.status !== 'LOADED') {
+        throw new Error('Only pre-orders that are waiting or loaded (not yet confirmed) can be edited.');
       }
+      const isLoaded = current.status === 'LOADED';
+      if (isLoaded && !current.lorryId) throw new Error('This pre-order has no lorry. Refresh and try again.');
 
-      // Stock still free for this pre-order: other waiting pre-orders count, this one's old lines do not
-      const [prods, otherPending] = await Promise.all([
-        tx.product.findMany({ where: { id: { in: productIds } } }),
-        tx.preOrderItem.findMany({
+      const prods = await tx.product.findMany({ where: { id: { in: productIds } } });
+      let prodMap: Map<string, any>;
+      const reservedMap = new Map<string, number>();
+      if (isLoaded) {
+        // Loaded: the bottles come from the lorry. Its stock already holds this order's units;
+        // other loaded pre-orders on the same lorry keep theirs.
+        const lorryRows = await tx.lorryStock.findMany({ where: { lorryId: current.lorryId!, productId: { in: productIds } } });
+        const onLorry = new Map(lorryRows.map(r => [r.productId, r.quantity]));
+        prodMap = new Map(prods.map(p => [p.id, { ...p, currentStock: onLorry.get(p.id) || 0 }]));
+        const otherLoaded = await tx.preOrderItem.findMany({
+          where: { productId: { in: productIds }, preOrder: { status: 'LOADED', lorryId: current.lorryId, id: { not: id } } },
+          select: { productId: true, quantity: true }
+        });
+        for (const pi of otherLoaded) reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+      } else {
+        // Stock still free for this pre-order: other waiting pre-orders count, this one's old lines do not
+        prodMap = new Map(prods.map(p => [p.id, p]));
+        const otherPending = await tx.preOrderItem.findMany({
           where: { productId: { in: productIds }, preOrder: { status: 'PENDING', id: { not: id } } },
           select: { productId: true, quantity: true }
-        })
-      ]);
-      const prodMap = new Map(prods.map(p => [p.id, p]));
-      const reservedMap = new Map<string, number>();
-      for (const pi of otherPending) {
-        reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
+        });
+        for (const pi of otherPending) reservedMap.set(pi.productId, (reservedMap.get(pi.productId) || 0) + pi.quantity);
       }
-      const lines = buildPreOrderLines(items, prodMap, reservedMap);
+      const lines = buildPreOrderLines(items, prodMap, reservedMap, isLoaded ? 'lorry' : 'warehouse');
       const { billDiscPct, billDiscAmt } = preOrderBillDiscount(lines, discountPercentage, discountAmount);
 
-      // Still waiting at the moment of saving (not loaded by someone else meanwhile)
+      // Still in the same step at the moment of saving (not loaded or confirmed by someone else meanwhile)
       const claimed = await tx.preOrder.updateMany({
-        where: { id, status: 'PENDING' },
+        where: { id, status: current.status },
         data: {
           discountPercentage: billDiscPct,
           discountAmount: billDiscAmt,
@@ -9969,7 +10006,42 @@ app.put('/api/pre-orders/:id', async (req: Request, res: Response) => {
           ...(deliveryDate ? { deliveryDate: new Date(deliveryDate) } : {})
         }
       });
-      if (claimed.count === 0) throw new Error('This pre-order was just loaded or changed. Refresh and try again.');
+      if (claimed.count === 0) throw new Error('This pre-order was just loaded, confirmed or changed. Refresh and try again.');
+
+      if (isLoaded) {
+        // Fewer bottles than loaded (or an item removed): the difference leaves the lorry and goes
+        // back to warehouse stock, the same as a rejected item at the evening check.
+        const newQty = new Map(lines.map(l => [l.productId, l.quantity]));
+        const oldQty = new Map<string, { qty: number; name: string; unit: string }>();
+        for (const it of current.items) {
+          const prev = oldQty.get(it.productId);
+          oldQty.set(it.productId, { qty: (prev?.qty || 0) + it.quantity, name: it.product?.name || 'Item', unit: it.product?.unit || '' });
+        }
+        for (const [productId, old] of oldQty) {
+          const back = old.qty - (newQty.get(productId) || 0);
+          if (back <= 0) continue;
+          const ls = await tx.lorryStock.findUnique({ where: { lorryId_productId: { lorryId: current.lorryId!, productId } } });
+          const take = Math.min(ls?.quantity || 0, back);
+          if (ls && take > 0) await tx.lorryStock.update({ where: { id: ls.id }, data: { quantity: { decrement: take } } });
+          await tx.product.update({ where: { id: productId }, data: { currentStock: { increment: take } } });
+          if (current.loadingId) {
+            const li = await tx.lorryLoadingItem.findFirst({ where: { loadingId: current.loadingId, productId } });
+            if (li) await tx.lorryLoadingItem.update({ where: { id: li.id }, data: { returnedQty: { increment: take } } });
+          }
+          if (take > 0) {
+            await tx.stockMovement.create({
+              data: {
+                productId,
+                type: 'PREORDER_REJECT_RETURN',
+                quantity: take,
+                isFreeIssue: false,
+                referenceId: current.preOrderNumber,
+                notes: `Returned ${take} ${old.unit} to warehouse: ${current.preOrderNumber} for ${current.customer?.name || 'Customer'} was reduced when edited`
+              }
+            });
+          }
+        }
+      }
 
       await tx.preOrderItem.deleteMany({ where: { preOrderId: id } });
       await tx.preOrderItem.createMany({ data: lines.map(l => ({ ...l, preOrderId: id })) });
