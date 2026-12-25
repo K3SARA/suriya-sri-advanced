@@ -93,8 +93,8 @@ export const PreOrders: React.FC = () => {
   const [editDeliveryDate, setEditDeliveryDate] = useState<string>('');
   const [editAddProductId, setEditAddProductId] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
-  // Changing a confirmed delivery cancels its bill, which only an administrator may do
-  const isAdminUser = storedUserRole() === 'ADMIN';
+  // Changing a confirmed delivery (its bill is cancelled and made again): admin and office logins
+  const canEditConfirmed = ['ADMIN', 'OFFICE'].includes(storedUserRole() || '');
   // Loaded pre-orders: how much of each product the lorry can give this order (null while loading)
   const [editLorryLimits, setEditLorryLimits] = useState<Record<string, number> | null>(null);
 
@@ -1659,7 +1659,7 @@ export const PreOrders: React.FC = () => {
                           </td>
                           <td className="py-3.5 px-4 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              {isAdminUser && (
+                              {canEditConfirmed && (
                                 <button
                                   type="button"
                                   onClick={() => openEditPreOrder(po)}

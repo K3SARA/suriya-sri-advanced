@@ -10012,12 +10012,13 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
 
 // Edit a confirmed pre-order: its bill is cancelled (the normal bill cancel: goods back onto the
 // lorry, money and cheques undone), the pre-order goes back to "awaiting evening check" with the
-// changes, and is confirmed again to make the new bill. Admin only, as cancelling a bill is;
-// only while the lorry trip is still open.
+// changes, and is confirmed again to make the new bill. Admin and office logins; only while the
+// lorry trip is still open.
 app.post('/api/pre-orders/:id/reopen', async (req: Request, res: Response) => {
   try {
-    if ((res.locals.auth as AuthSession | undefined)?.role !== 'ADMIN') {
-      return res.status(403).json({ error: 'Only an administrator can change a confirmed pre-order, because its bill is cancelled and made again.', code: 'ADMIN_ONLY' });
+    const reopenRole = (res.locals.auth as AuthSession | undefined)?.role;
+    if (reopenRole !== 'ADMIN' && reopenRole !== 'OFFICE') {
+      return res.status(403).json({ error: 'Only the office or an administrator can change a confirmed pre-order.', code: 'ADMIN_ONLY' });
     }
     const { id } = req.params;
     const { items, discountPercentage = 0, discountAmount = 0, notes } = req.body;
