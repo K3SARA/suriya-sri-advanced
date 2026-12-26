@@ -936,7 +936,7 @@ export const PreOrderService = {
   /** Most of each product an edit can use: for a loaded or confirmed pre-order, what its lorry can give it */
   editLimits: (id: string) =>
     api.get<{ place: 'warehouse' | 'lorry' | 'settled'; limits: Record<string, number>; lorry?: Record<string, number>; warehouse?: Record<string, number>;
-      bill?: { orderNumber: string; paymentMethod: string; cashReceived: number; paidAmount: number; netTotal: number; chequeNumber?: string | null; bankName?: string | null; chequeDate?: string | null; appliedCreditAmount?: number } | null }>(`/pre-orders/${id}/edit-limits`).then(r => r.data),
+      bill?: { orderNumber: string; paymentMethod: string; cashReceived: number; paidAmount: number; netTotal: number; chequeNumber?: string | null; bankName?: string | null; chequeDate?: string | null; appliedCreditAmount?: number; laterPaid?: number } | null }>(`/pre-orders/${id}/edit-limits`).then(r => r.data),
   /** Edit a pre-order that is waiting or loaded: items, quantities, prices and discounts */
   update: (id: string, payload: {
     items: { productId: string; quantity: number; unitPrice: number; discountPercent?: number; discountAmount?: number }[];

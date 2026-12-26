@@ -101,7 +101,7 @@ export const PreOrders: React.FC = () => {
   type EditPayMethod = 'CASH' | 'PARTIAL' | 'CHEQUE' | 'CREDIT';
   const [editPay, setEditPay] = useState<{ method: EditPayMethod; cash: string; chequeNo: string; bank: string; chequeDate: string; useCredit: boolean }>(
     { method: 'CASH', cash: '', chequeNo: '', bank: '', chequeDate: '', useCredit: true });
-  const [editOldBill, setEditOldBill] = useState<{ orderNumber: string; paymentMethod: string; appliedCreditAmount?: number } | null>(null);
+  const [editOldBill, setEditOldBill] = useState<{ orderNumber: string; paymentMethod: string; appliedCreditAmount?: number; laterPaid?: number } | null>(null);
   // Where those units are: on the lorry, or free in the warehouse (loaded onto the lorry when saved)
   const [editStockSplit, setEditStockSplit] = useState<{ lorry: Record<string, number>; warehouse: Record<string, number> }>({ lorry: {}, warehouse: {} });
 
@@ -328,7 +328,7 @@ export const PreOrders: React.FC = () => {
         setEditLorryLimits(r.limits);
         setEditStockSplit({ lorry: r.lorry || {}, warehouse: r.warehouse || {} });
         const b = r.bill;
-        setEditOldBill(b ? { orderNumber: b.orderNumber, paymentMethod: b.paymentMethod, appliedCreditAmount: b.appliedCreditAmount || 0 } : null);
+        setEditOldBill(b ? { orderNumber: b.orderNumber, paymentMethod: b.paymentMethod, appliedCreditAmount: b.appliedCreditAmount || 0, laterPaid: b.laterPaid || 0 } : null);
         const m = (b && ['CASH', 'PARTIAL', 'CHEQUE', 'CREDIT'].includes(b.paymentMethod) ? b.paymentMethod : 'CASH') as EditPayMethod;
         setEditPay({
           method: m,
@@ -399,7 +399,7 @@ export const PreOrders: React.FC = () => {
   const editGrandTotal = Math.max(0, editSubtotal - editBillDiscValue);
   // Shop credit for the new bill: what it holds now plus what the old bill used (given back when it is cancelled)
   const editCreditHeld = editTarget?.status === 'FULFILLED'
-    ? (editTarget.customer?.returnCreditBalance || 0) + (editOldBill?.appliedCreditAmount || 0)
+    ? (editTarget.customer?.returnCreditBalance || 0) + (editOldBill?.appliedCreditAmount || 0) + (editOldBill?.laterPaid || 0)
     : 0;
   const editCreditApplied = editPay.useCredit ? Math.min(editCreditHeld, editGrandTotal) : 0;
   const editPayable = Math.max(0, editGrandTotal - editCreditApplied);
@@ -438,7 +438,7 @@ export const PreOrders: React.FC = () => {
       }
       if (pay.method === 'CHEQUE' && !pay.chequeNo.trim()) return showToast('error', 'Enter the cheque number.');
       const payLabel = { CASH: 'Cash', PARTIAL: `Partial (${formatMoney(cashNow || 0)} cash)`, CHEQUE: `Cheque ${pay.chequeNo.trim()}`, CREDIT: 'Credit (unpaid)' }[pay.method];
-      if (!window.confirm(`Replace bill ${editOldBill?.orderNumber || ''} of ${editTarget.preOrderNumber}?\n\nThe old bill is cancelled (stock back on the lorry, its payment undone) and a new bill is made for ${formatMoney(editPayable)}, paid by ${payLabel}.`)) return;
+      if (!window.confirm(`Change bill ${editOldBill?.orderNumber || ''} of ${editTarget.preOrderNumber}?\n\nThe bill is made again with these items for ${formatMoney(editPayable)}, paid by ${payLabel}. It keeps its bill number and date; the old copy is kept as cancelled.`)) return;
       let reopened: PreOrder | null = null;
       let notesOut: string[] = [];
       try {
@@ -455,8 +455,17 @@ export const PreOrders: React.FC = () => {
           notes: 'Bill changed from Confirmed History'
         });
         setEditTarget(null);
-        const extra = notesOut.length ? ` ${notesOut.join(' ')}` : '';
-        showToast('success', `Bill ${editOldBill?.orderNumber || ''} replaced by ${made.order?.orderNumber || 'a new bill'} (${formatMoney(made.order?.netTotal ?? editPayable)}).${extra}`);
+        // Money already paid on the old bill went to shop credit; when this bill took that credit, say so instead
+        const creditUsed = made.order?.appliedCreditAmount || 0;
+        const shown = creditUsed > 0 ? notesOut.filter(n => !/added to the shop's return credit/.test(n)) : notesOut;
+        if (creditUsed > 0) shown.push(`${formatMoney(creditUsed)} shop credit taken off the bill.`);
+        const extra = shown.length ? ` ${shown.join(' ')}` : '';
+        const oldNo = editOldBill?.orderNumber || '';
+        const newNo = made.order?.orderNumber || '';
+        const amount = formatMoney(made.order?.netTotal ?? editPayable);
+        showToast('success', (newNo && newNo === oldNo
+          ? `Bill ${newNo} changed (${amount}).`
+          : `Bill ${oldNo} replaced by ${newNo || 'a new bill'} (${amount}).`) + extra);
         await loadData();
       } catch (err: any) {
         const msg = err.response?.data?.error || err.message || 'Could not change the confirmed pre-order';
@@ -1761,7 +1770,7 @@ export const PreOrders: React.FC = () => {
                 </p>
                 {editTarget.status === 'FULFILLED' && (
                   <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 mt-1.5">
-                    Already delivered and billed. Saving replaces its bill: the old bill is cancelled (its payment undone) and a new bill is made with these items and the payment you choose below. Fewer bottles than delivered go back to warehouse stock; extra bottles come from the lorry first, then from the warehouse.
+                    Already delivered and billed. Saving changes its bill to these items and the payment you choose below. The bill keeps its number and date; the old copy is kept as cancelled (its payment undone). Fewer bottles than delivered go back to warehouse stock; extra bottles come from the lorry first, then from the warehouse.
                   </p>
                 )}
                 {editTarget.status === 'LOADED' && (
@@ -1901,7 +1910,7 @@ export const PreOrders: React.FC = () => {
                 <div className="px-4 py-3 border-t border-slate-100 bg-emerald-50/40 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-bold text-slate-700">
-                      Payment for the new bill
+                      Payment for the changed bill
                       {editOldBill && <span className="font-normal text-slate-500"> (old bill {editOldBill.orderNumber}: {editOldBill.paymentMethod.toLowerCase()})</span>}
                     </label>
                     <select value={editPay.method} onChange={e => setEditPay(p => ({ ...p, method: e.target.value as EditPayMethod }))}
@@ -1937,6 +1946,11 @@ export const PreOrders: React.FC = () => {
                       Take the shop's credit ({formatMoney(editCreditHeld)}) off this bill
                       {editCreditApplied > 0 && <span className="font-mono">-{formatMoney(editCreditApplied)}</span>}
                     </label>
+                  )}
+                  {(editOldBill?.laterPaid || 0) > 0 && (
+                    <p className="text-xs text-violet-800">
+                      Includes {formatMoney(editOldBill!.laterPaid!)} the shop already paid on bill {editOldBill!.orderNumber} after delivery.
+                    </p>
                   )}
                 </div>
               )}
@@ -1978,7 +1992,7 @@ export const PreOrders: React.FC = () => {
                 </button>
                 <button type="button" onClick={handleSaveEdit} disabled={savingEdit || editLines.length === 0}
                   className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50">
-                  {savingEdit ? 'Saving...' : editTarget.status === 'FULFILLED' ? 'Save and make new bill' : 'Save changes'}
+                  {savingEdit ? 'Saving...' : editTarget.status === 'FULFILLED' ? 'Save and change bill' : 'Save changes'}
                 </button>
               </div>
             </div>

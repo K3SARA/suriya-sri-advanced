@@ -124,13 +124,13 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
   };
 
   const handleVoidPayment = async (paymentId: string) => {
-    if (!window.confirm('Are you sure you want to void this payment receipt? The customer debt will be restored.')) {
+    if (!window.confirm('Void this payment receipt? The money on it is undone (the shop owes it again, or it comes off the shop\'s credit if its bill was cancelled).')) {
       return;
     }
 
     try {
-      await CustomerService.deletePayment(paymentId);
-      setSuccessNotification('Payment receipt voided. Customer balance restored.');
+      const out = await CustomerService.deletePayment(paymentId);
+      setSuccessNotification(out?.message || 'Payment receipt voided.');
       if (historyCustomer) {
         const payments = await CustomerService.getPayments(historyCustomer.id);
         setCustomerPayments(payments);

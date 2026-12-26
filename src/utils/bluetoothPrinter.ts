@@ -7,6 +7,7 @@
  */
 
 import { Order, SystemSettings, CustomerPayment } from '../types';
+import { billPaid, billBalance } from './billMoney';
 import { registerPlugin, Capacitor } from '@capacitor/core';
 import { choosePrintFormat, applyScreenPrintFormat, nextPaint, PaperFormat } from './printFormat';
 
@@ -337,9 +338,9 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
     }
   }
   const cashRec = order.cashReceived || 0;
-  addLine(padTwoColumns('Amount Paid:', `Rs.${cashRec.toFixed(2)}`));
+  addLine(padTwoColumns('Amount Paid:', `Rs.${billPaid(order).toFixed(2)}`));
 
-  const balance = order.netTotal - cashRec;
+  const balance = billBalance(order);
   if (balance > 0) {
     addBytes(COMMANDS.BOLD_ON);
     addLine(padTwoColumns('Credit Balance Due:', `Rs.${balance.toFixed(2)}`));

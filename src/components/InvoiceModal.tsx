@@ -12,6 +12,7 @@ import {
   Ban
 } from 'lucide-react';
 import { Order, SystemSettings } from '../types';
+import { billPaid, billBalance } from '../utils/billMoney';
 import { useCurrency } from '../context/CurrencyContext';
 import { OrderService, SettingsService } from '../services/api';
 import {
@@ -574,13 +575,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 )}
                 <div className="flex justify-between">
                   <span>Amount Paid:</span>
-                  <span className="font-bold">{formatMoney(activeOrder.cashReceived || 0)}</span>
+                  <span className="font-bold">{formatMoney(billPaid(activeOrder))}</span>
                 </div>
 
-                {(activeOrder.netTotal || 0) - (activeOrder.cashReceived || 0) > 0 && (
+                {billBalance(activeOrder) > 0 && (
                   <div className="flex justify-between font-bold">
                     <span>Credit Balance Due:</span>
-                    <span>{formatMoney((activeOrder.netTotal || 0) - (activeOrder.cashReceived || 0))}</span>
+                    <span>{formatMoney(billBalance(activeOrder))}</span>
                   </div>
                 )}
 
@@ -835,7 +836,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                     </span>
                   </div>
                   {(() => {
-                    const paidAmt = activeOrder.cashReceived ?? (activeOrder as any).paidAmount ?? 0;
+                    const paidAmt = billPaid(activeOrder);
                     const balAmt = (activeOrder as any).balanceAmount !== undefined
                       ? Number((activeOrder as any).balanceAmount)
                       : Math.max(0, (activeOrder.netTotal || 0) - paidAmt);

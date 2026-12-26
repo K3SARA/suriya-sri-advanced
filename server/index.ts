@@ -6548,7 +6548,6 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
             data: {
               paidAmount: updatedPaid,
               balanceAmount: updatedBal,
-              cashReceived: prevMethod === 'CASH' ? updatedPaid : targetOrder.cashReceived,
               paymentStatus: updatedStatus
             }
           });
@@ -7952,7 +7951,7 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
             data: {
               paidAmount: newPaid,
               balanceAmount: newBal,
-              cashReceived: newPaid,
+              // cashReceived stays the cash taken with the bill: a later payment is not that day's cash
               paymentStatus: newStatus
             }
           });
@@ -7997,7 +7996,6 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
             data: {
               paidAmount: newPaid,
               balanceAmount: newBal,
-              cashReceived: newPaid,
               paymentStatus: newStatus
             }
           });
@@ -8076,18 +8074,28 @@ app.delete('/api/customer-payments/:id', async (req: Request, res: Response) => 
     // only removes the record, otherwise the shop would be charged a second time.
     const alreadyUndone = payment.paymentMethod === 'CHEQUE' && (payment as any).chequeStatus === 'BOUNCED';
 
-    await prisma.$transaction(async (tx) => {
+    const change = await prisma.$transaction(async (tx) => {
+      const before = await tx.customer.findUnique({ where: { id: payment.customerId }, select: { outstandingBalance: true, returnCreditBalance: true } });
       if (!alreadyUndone) {
         await applyPaymentEffect(tx, payment, -1);
       }
       await tx.billPaymentAllocation.deleteMany({ where: { paymentId: id } });
       await tx.customerPayment.delete({ where: { id } });
+      const after = await tx.customer.findUnique({ where: { id: payment.customerId }, select: { outstandingBalance: true, returnCreditBalance: true } });
+      return {
+        owed: (after?.outstandingBalance || 0) - (before?.outstandingBalance || 0),
+        credit: (before?.returnCreditBalance || 0) - (after?.returnCreditBalance || 0)
+      };
     });
 
+    // Say what actually changed: a receipt on a cancelled bill sat in the shop's credit, not its balance
+    const parts: string[] = [];
+    if (change.owed > 0.005) parts.push(`the shop owes Rs. ${change.owed.toFixed(2)} more`);
+    if (change.credit > 0.005) parts.push(`Rs. ${change.credit.toFixed(2)} taken off the shop's credit`);
     res.json({
       message: alreadyUndone
         ? `Bounced cheque receipt ${payment.receiptNumber} removed. The balance was already restored when it bounced.`
-        : `Payment receipt ${payment.receiptNumber} voided. Customer balance restored by ${payment.amount}.`
+        : `Payment receipt ${payment.receiptNumber} voided${parts.length ? `: ${parts.join(' and ')}` : ''}.`
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -9220,7 +9228,6 @@ app.post('/api/orders', async (req: Request, res: Response) => {
             data: {
               paidAmount: updatedPaid,
               balanceAmount: updatedBal,
-              cashReceived: updatedPaid,
               paymentStatus: updatedStatus
             }
           });
@@ -9410,12 +9417,7 @@ async function cancelBillInTx(tx: any, existing: any, cancellationNotes: string[
     const p: any = alloc.payment;
     const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
     if (!bounced) liveAllocated += alloc.amount;
-    // The cheque taken with the bill itself: route/counter bills note "... Payment for <bill>",
-    // pre-order bills note "Cheque for bill <bill> (Pre-Order ...)".
-    const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && (
-      p.notes.endsWith(`Payment for ${existing.orderNumber}`) ||
-      p.notes.startsWith(`Cheque for bill ${existing.orderNumber} (Pre-Order `)
-    );
+    const isBillCheque = isBillTimeCheque(p, existing.orderNumber);
     if (isBillCheque) {
       billTimeCheque += alloc.amount;
       if (!p.chequeStatus || p.chequeStatus === 'PENDING' || p.chequeStatus === 'DEPOSITED') {
@@ -9518,6 +9520,33 @@ async function cancelBillInTx(tx: any, existing: any, cancellationNotes: string[
   } else if (billTimeCash > 0) {
     cancellationNotes.push(`Rs. ${billTimeCash.toFixed(2)} cash was received on this bill. Refund it to the shop if it has not been already.`);
   }
+}
+
+// The cheque taken with the bill itself: route/counter bills note "... Payment for <bill>",
+// pre-order bills note "Cheque for bill <bill> (Pre-Order ...)".
+function isBillTimeCheque(p: { paymentMethod: string; notes: string | null }, orderNumber: string) {
+  return p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && (
+    p.notes.endsWith(`Payment for ${orderNumber}`) ||
+    p.notes.startsWith(`Cheque for bill ${orderNumber} (Pre-Order `)
+  );
+}
+
+// How a bill's money splits the way a bill cancel counts it: cash taken with the bill, and what was
+// paid on it afterwards (that becomes shop credit when the bill is cancelled).
+function billMoneySplit(order: { orderNumber: string; paidAmount: number; allocations: { amount: number; payment: any }[] }) {
+  let liveAllocated = 0;
+  let laterPaid = 0;
+  for (const a of order.allocations) {
+    const p = a.payment;
+    const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
+    if (!bounced) liveAllocated += a.amount;
+    if (isBillTimeCheque(p, order.orderNumber)) {
+      if (p.chequeStatus === 'CLEARED') laterPaid += a.amount;
+    } else if (!bounced) {
+      laterPaid += a.amount;
+    }
+  }
+  return { billTimeCash: Math.max(0, (order.paidAmount || 0) - liveAllocated), laterPaid };
 }
 
 // Update order status
@@ -10080,12 +10109,22 @@ app.get('/api/pre-orders/:id/edit-limits', async (req: Request, res: Response) =
       limits[id] = (avail.lorry[id] || 0) + (avail.warehouse[id] || 0);
     }
     // Confirmed: how its bill was paid, so the edit can start from the same payment
-    const bill = confirmed && po.fulfilledOrderId
+    const order = confirmed && po.fulfilledOrderId
       ? await prisma.order.findUnique({
           where: { id: po.fulfilledOrderId },
-          select: { orderNumber: true, paymentMethod: true, cashReceived: true, paidAmount: true, netTotal: true, chequeNumber: true, bankName: true, chequeDate: true, appliedCreditAmount: true }
+          select: {
+            orderNumber: true, paymentMethod: true, paidAmount: true, netTotal: true, chequeNumber: true, bankName: true, chequeDate: true, appliedCreditAmount: true,
+            allocations: { select: { amount: true, payment: { select: { paymentMethod: true, chequeStatus: true, notes: true } } } }
+          }
         })
       : null;
+    let bill: any = null;
+    if (order) {
+      const { allocations, ...rest } = order;
+      const split = billMoneySplit(order);
+      // cashReceived: only the cash taken with the bill; laterPaid becomes shop credit when it is cancelled
+      bill = { ...rest, cashReceived: split.billTimeCash, laterPaid: split.laterPaid };
+    }
     res.json({ place: 'lorry', limits, lorry: avail.lorry, warehouse: avail.warehouse, bill });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -14872,4 +14911,32 @@ app.listen(Number(PORT), HOST, async () => {
   }
   await seedIfEmpty();
   await syncFleetAndRepsToEmployees();
+  await fixLaterPaymentsCountedAsBillCash();
 });
+
+// Payments received after a bill used to overwrite its "cash received", so a cheque or a later
+// collection showed as cash on the bill's day (dashboard cash handover, reports, rep summaries).
+// Put each such bill back to the cash taken with it. Safe to run every start: it only lowers
+// figures that later payments raised, and does nothing once they are right.
+async function fixLaterPaymentsCountedAsBillCash() {
+  try {
+    const bills = await prisma.order.findMany({
+      where: { status: { not: 'CANCELLED' }, paymentMethod: { not: 'CHEQUE' }, allocations: { some: {} } },
+      select: {
+        id: true, orderNumber: true, paidAmount: true, cashReceived: true,
+        allocations: { select: { amount: true, payment: { select: { paymentMethod: true, chequeStatus: true, notes: true } } } }
+      }
+    });
+    let fixed = 0;
+    for (const b of bills) {
+      const { billTimeCash } = billMoneySplit(b);
+      if ((b.cashReceived || 0) > billTimeCash + 0.005) {
+        await prisma.order.update({ where: { id: b.id }, data: { cashReceived: Math.round(billTimeCash * 100) / 100 } });
+        fixed++;
+      }
+    }
+    if (fixed > 0) console.log(`[Data fix] ${fixed} bill(s): later payments no longer counted as cash on the bill's day`);
+  } catch (err) {
+    console.error('[Data fix] Could not check bill cash figures:', err);
+  }
+}
