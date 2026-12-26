@@ -530,7 +530,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       timeZone: 'Asia/Colombo'
                     });
                     return (
-                      <tr key={order.id} className="hover:bg-slate-50/60 transition-colors">
+                      <tr key={order.id} className={`hover:bg-slate-50/60 transition-colors ${order.status === 'CANCELLED' ? 'opacity-60' : ''}`}>
                         <td className="px-6 py-4 font-mono font-bold text-slate-900 text-xs whitespace-nowrap">
                           {order.orderNumber}
                         </td>
@@ -555,16 +555,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <p className="font-semibold text-slate-900 text-xs whitespace-nowrap">{order.customer.name}</p>
                           <p className="text-xs text-slate-500 whitespace-nowrap">{order.customer.city}</p>
                         </td>
-                        <td className="px-5 py-4 font-bold text-slate-900 font-mono text-xs text-right whitespace-nowrap">
+                        <td className={`px-5 py-4 font-bold text-slate-900 font-mono text-xs text-right whitespace-nowrap ${order.status === 'CANCELLED' ? 'line-through' : ''}`}>
                           {formatMoney(order.netTotal)}
                         </td>
                         <td className="px-5 py-4 whitespace-nowrap">
+                          {order.status === 'CANCELLED' ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold whitespace-nowrap bg-rose-100 text-rose-700" title="This bill was cancelled (or replaced by a new bill) and is not counted">
+                              CANCELLED
+                            </span>
+                          ) : (
                           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold whitespace-nowrap ${order.paymentStatus === 'PAID'
                             ? 'bg-emerald-50 text-emerald-700'
                             : 'bg-amber-50 text-amber-700'
                             }`}>
                             {order.paymentMethod} • {order.paymentStatus}
                           </span>
+                          )}
                         </td>
                         <td className="px-6 py-4 text-right whitespace-nowrap">
                           <button

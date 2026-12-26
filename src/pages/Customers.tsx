@@ -629,16 +629,19 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                           </div>
 
                           <div className="text-right">
-                            <p className="font-bold text-xs text-slate-900 font-mono">
+                            <p className={`font-bold text-xs text-slate-900 font-mono ${order.status === 'CANCELLED' ? 'line-through opacity-60' : ''}`}>
                               {formatMoney(order.netTotal)}
                             </p>
                             <div className="flex items-center justify-end gap-1.5 mt-0.5">
-                              {order.paymentStatus !== 'PAID' && (order.balanceAmount !== undefined ? order.balanceAmount : (order.netTotal - (order.paidAmount || 0))) > 0 && (
+                              {order.status === 'CANCELLED' && (
+                                <span className="text-xs font-bold px-2 py-0.5 rounded-full inline-block bg-rose-100 text-rose-700">CANCELLED</span>
+                              )}
+                              {order.status !== 'CANCELLED' && order.paymentStatus !== 'PAID' && (order.balanceAmount !== undefined ? order.balanceAmount : (order.netTotal - (order.paidAmount || 0))) > 0 && (
                                 <span className="text-xs font-mono font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
                                   Due: {formatMoney(order.balanceAmount !== undefined ? order.balanceAmount : Math.max(0, order.netTotal - (order.paidAmount || 0)))}
                                 </span>
                               )}
-                              <span
+                              {order.status !== 'CANCELLED' && <span
                                 className={`text-xs font-bold px-2 py-0.5 rounded-full inline-block ${
                                   order.paymentStatus === 'PAID'
                                     ? 'bg-emerald-50 text-emerald-700'
@@ -648,7 +651,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
                                 }`}
                               >
                                 {order.paymentStatus}
-                              </span>
+                              </span>}
                             </div>
                           </div>
                         </div>

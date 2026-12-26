@@ -10129,6 +10129,10 @@ app.post('/api/pre-orders/:id/reopen', async (req: Request, res: Response) => {
       if (claim.count === 0) throw new Error('This pre-order was just changed by someone else. Refresh and try again.');
 
       await cancelBillInTx(tx, bill, cancellationNotes);
+      await tx.order.update({
+        where: { id: bill.id },
+        data: { notes: [bill.notes, `Cancelled by ${by}: pre-order ${po.preOrderNumber} was changed and a new bill replaces this one`].filter(Boolean).join(' | ') }
+      });
 
       // The delivered bottles are back on the lorry now; other loaded pre-orders keep theirs.
       // More than the lorry has can come from free warehouse stock.

@@ -2041,6 +2041,11 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
                     {order.customer?.name || 'Walk-in Customer'}
                   </td>
                   <td className="py-3.5 px-3.5">
+                    {order.status === 'CANCELLED' ? (
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold uppercase bg-rose-100 text-rose-700 border border-rose-200/60" title="Cancelled (or replaced by a new bill); not counted">
+                        Cancelled
+                      </span>
+                    ) : (
                     <span
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase ${order.paymentStatus === 'PAID'
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
@@ -2051,8 +2056,9 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
                     >
                       {order.paymentMethod} • {order.paymentStatus}
                     </span>
+                    )}
                   </td>
-                  <td className="py-3.5 px-3.5 text-right font-mono font-bold text-slate-900">
+                  <td className={`py-3.5 px-3.5 text-right font-mono font-bold text-slate-900 ${order.status === 'CANCELLED' ? 'line-through opacity-60' : ''}`}>
                     {formatMoney(order.netTotal)}
                   </td>
                   <td className="py-3.5 px-3.5 text-right font-mono font-semibold text-emerald-600">
