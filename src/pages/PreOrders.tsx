@@ -1,4 +1,5 @@
 import { printHtml } from '../utils/printHtml';
+import { LoadingBlock } from '../components/AppLoader';
 import { bundleText, bundleTotals } from '../utils/bundles';
 import { storedUserRole } from '../utils/access';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -1203,7 +1204,7 @@ export const PreOrders: React.FC = () => {
           {/* Step 1 Table */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             {loading ? (
-              <div className="p-12 text-center text-xs text-slate-500">Loading pre-orders...</div>
+              <LoadingBlock text="Loading pre-orders..." className="p-12" />
             ) : viewMode === 'ITEMS' ? (
               itemWiseSummary.length === 0 ? (
                 <div className="p-12 text-center text-xs text-slate-500">No pending pre-ordered items.</div>

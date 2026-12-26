@@ -1,4 +1,5 @@
 import { executeSystemPrint } from '../utils/bluetoothPrinter';
+import { AppLoader } from '../components/AppLoader';
 import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
@@ -196,7 +197,7 @@ export const ProfitAndLoss: React.FC = () => {
 
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center text-slate-500 font-medium">
-          <RefreshCw className="w-6 h-6 animate-spin text-emerald-600 mb-2" />
+          <AppLoader className="w-12 h-12 text-emerald-600 mb-2" />
           <span>Working out the profit...</span>
         </div>
       ) : report ? (

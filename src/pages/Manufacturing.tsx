@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { LoadingBlock } from '../components/AppLoader';
 import {
   Factory,
   Plus,
@@ -429,7 +430,7 @@ export const Manufacturing: React.FC = () => {
           </div>
 
           {loading ? (
-            <div className="p-12 text-center text-xs text-slate-500">Loading production records...</div>
+            <LoadingBlock text="Loading production records..." className="p-12" />
           ) : productionRuns.length === 0 ? (
             <div className="p-12 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">

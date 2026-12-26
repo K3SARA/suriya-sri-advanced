@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import {
   CreditCard,
   Search,
@@ -285,7 +286,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
             disabled={refreshing}
             className="flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-xl shadow-2xs transition active:scale-95 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
+            {refreshing ? <AppLoader className="w-3.5 h-3.5 text-blue-600" /> : <RefreshCw className="w-3.5 h-3.5" />}
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         </div>
@@ -466,10 +467,7 @@ export const Cheques: React.FC<ChequesProps> = ({ onViewInvoice }) => {
       {/* 4. Cheques Table / Cards */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-xs text-slate-500">
-            <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-            Loading Cheques Registry...
-          </div>
+          <LoadingBlock text="Loading Cheques Registry..." className="p-12" />
         ) : filteredCheques.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-500 space-y-2">
             <CreditCard className="w-8 h-8 text-slate-300 mx-auto" />

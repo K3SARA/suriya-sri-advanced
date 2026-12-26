@@ -1,4 +1,5 @@
 import { printHtml } from '../utils/printHtml';
+import { LoadingBlock } from './AppLoader';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ArrowLeftRight,
@@ -481,7 +482,7 @@ export const LorryStockExchangeModal: React.FC<LorryStockExchangeModalProps> = (
               </div>
 
               {loadingHistory ? (
-                <div className="p-8 text-center text-xs text-slate-500 font-medium">Loading transfer records...</div>
+                <LoadingBlock text="Loading transfer records..." className="p-8" />
               ) : transferHistory.length === 0 ? (
                 <div className="p-8 bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-center space-y-1">
                   <FileText className="w-8 h-8 text-slate-300 mx-auto" />

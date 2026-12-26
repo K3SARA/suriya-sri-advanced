@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader } from '../components/AppLoader';
 import {
   Receipt,
   Truck,
@@ -15,7 +16,6 @@ import {
   Camera,
   ShieldCheck,
   ShieldAlert,
-  Loader2,
   Tag,
   Clock,
   X,
@@ -1488,7 +1488,7 @@ export const BillEntry: React.FC<BillEntryProps> = ({ onViewInvoice }) => {
 
             {loadingReturnables && (
               <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2 text-xs text-slate-500">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                <AppLoader className="w-3.5 h-3.5 text-amber-600" />
                 <span>Loading purchased products from customer's completed bills...</span>
               </div>
             )}

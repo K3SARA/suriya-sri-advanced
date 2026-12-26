@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { AppLoader } from './AppLoader';
 import {
   X,
   Upload,
@@ -327,7 +328,7 @@ export const CsvCustomerImportModal: React.FC<CsvCustomerImportModalProps> = ({
               onClick={handleExecuteImport}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              {isSubmitting && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+              {isSubmitting && <AppLoader className="w-3.5 h-3.5" />}
               <span>{isSubmitting ? 'Importing...' : `Import ${parsedRows.length || ''} Customers`}</span>
             </button>
           </div>

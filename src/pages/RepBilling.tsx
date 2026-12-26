@@ -1,4 +1,5 @@
 import { printHtml } from '../utils/printHtml';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users,
@@ -2589,10 +2590,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
   if (loading) {
     return (
-      <div className="flex-1 min-h-[80vh] flex items-center justify-center text-slate-500 text-xs">
-        <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mr-2" />
-        Loading...
-      </div>
+      <LoadingBlock text="Loading..." className="flex-1 min-h-[80vh]" loaderClassName="w-14 h-14 text-blue-500" />
     );
   }
 
@@ -2628,11 +2626,10 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           {/* Apple-style Location Glyph */}
           <div className="relative mb-6">
             <div className="w-20 h-20 rounded-full bg-zinc-900/90 border border-zinc-800 flex items-center justify-center shadow-2xl">
-              <Navigation className="w-8 h-8 text-white -rotate-45 fill-white/20" />
+              {isVerifyingGps
+                ? <AppLoader className="w-10 h-10 text-white" label="Checking your location" />
+                : <Navigation className="w-8 h-8 text-white -rotate-45 fill-white/20" />}
             </div>
-            {isVerifyingGps && (
-              <div className="absolute inset-0 rounded-full border-2 border-white/20 border-t-white animate-spin" />
-            )}
           </div>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-medium tracking-wide mb-3">
@@ -2672,7 +2669,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           >
             {isVerifyingGps ? (
               <>
-                <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                <AppLoader className="w-4 h-4 text-black" />
                 <span>Connecting to GPS...</span>
               </>
             ) : (
@@ -2735,7 +2732,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition shadow-2xs cursor-pointer"
               title={`${pendingBillsCount} offline item(s) waiting to sync`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? <AppLoader className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />}
               <span className="font-mono">{pendingBillsCount}</span>
             </button>
           )}
@@ -2798,7 +2795,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
       {/* Floating Sync Toast */}
       {syncStatusToast && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2 rounded-2xl shadow-xl text-xs font-bold border border-slate-700 flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
-          <RefreshCw className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+          <AppLoader className="w-3.5 h-3.5 text-amber-400" />
           <span>{syncStatusToast}</span>
         </div>
       )}
@@ -2854,7 +2851,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   disabled={checkingInOut}
                   className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  {checkingInOut ? <RefreshCw className="w-4 h-4 animate-spin" /> : <UserCheck className="w-5 h-5" />}
+                  {checkingInOut ? <AppLoader className="w-4 h-4" /> : <UserCheck className="w-5 h-5" />}
                   <span>Start Day</span>
                 </button>
               </>
@@ -2886,7 +2883,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-200 text-xs font-bold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     title="Conclude route shift & calculate overtime hours"
                   >
-                    {checkingInOut ? <RefreshCw className="w-3 h-3 animate-spin text-rose-600" /> : <LogOut className="w-3 h-3 text-rose-600" />}
+                    {checkingInOut ? <AppLoader className="w-3 h-3 text-rose-600" /> : <LogOut className="w-3 h-3 text-rose-600" />}
                     <span>End Day</span>
                   </button>
                 </div>
@@ -3483,7 +3480,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   disabled={checkingPreOrderCredit}
                   className={`w-full py-4 text-white font-bold text-base rounded-xl shadow-md flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer disabled:opacity-60 ${selectedCustomer.creditRisk?.isCreditBlocked ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
                 >
-                  {checkingPreOrderCredit ? <RefreshCw className="w-5 h-5 animate-spin" /> : selectedCustomer.creditRisk?.isCreditBlocked ? <Ban className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+                  {checkingPreOrderCredit ? <AppLoader className="w-5 h-5" /> : selectedCustomer.creditRisk?.isCreditBlocked ? <Ban className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
                   <span>{selectedCustomer.creditRisk?.isCreditBlocked ? 'Pre-Order: pay dues first' : 'Pre-Order'}</span>
                 </button>
 
@@ -3530,7 +3527,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     className="py-2.5 px-1 rounded-xl bg-violet-50 hover:bg-violet-100/80 active:scale-95 text-violet-800 text-xs font-bold flex flex-col items-center justify-center gap-1 leading-tight text-center border border-violet-200/80 transition cursor-pointer disabled:opacity-60"
                   >
                     {savingLocationId === selectedCustomer.id
-                      ? <RefreshCw className="w-3.5 h-3.5 text-violet-600 shrink-0 animate-spin" />
+                      ? <AppLoader className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                       : <LocateFixed className="w-3.5 h-3.5 text-violet-600 shrink-0" />}
                     <span>{savingLocationId === selectedCustomer.id ? 'Getting GPS…' : selectedCustomer.latitude != null ? 'Move location' : 'Save location'}</span>
                   </button>
@@ -4745,7 +4742,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             >
               {submitting ? (
                 <span className="flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <AppLoader className="w-4 h-4 text-white" />
                   <span>Processing Bill...</span>
                 </span>
               ) : (
@@ -4888,7 +4885,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
             {loadingTargets && !targetProgress ? (
               <div className="py-8 text-center text-xs text-slate-500">
-                <div className="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                <AppLoader className="w-12 h-12 text-indigo-600 mx-auto mb-2" />
                 Calculating performance...
               </div>
             ) : (
@@ -5077,7 +5074,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition cursor-pointer"
                   title="Refresh bills"
                 >
-                  <RefreshCw className={`w-4 h-4 ${loadingFinishedBills ? 'animate-spin text-blue-600' : ''}`} />
+                  {loadingFinishedBills ? <AppLoader className="w-4 h-4 text-blue-600" /> : <RefreshCw className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"
@@ -5354,7 +5351,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2.5 bg-slate-50/50">
                 {loadingFinishedBills && finishedBills.length === 0 ? (
                   <div className="py-12 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
-                    <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                    <AppLoader className="w-12 h-12 text-blue-600" />
                     <span>Loading finished bills...</span>
                   </div>
                 ) : filteredFinishedBills.length === 0 ? (
@@ -5561,7 +5558,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
                 {loadingFinishedBills && itemWiseSalesData.items.length === 0 ? (
                   <div className="py-12 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
-                    <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                    <AppLoader className="w-12 h-12 text-emerald-600" />
                     <span>Loading item-wise sales...</span>
                   </div>
                 ) : itemWiseSalesData.items.length === 0 ? (
@@ -5747,7 +5744,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                     aria-label="Reload"
                     title="Reload"
                   >
-                    <RefreshCw className={`w-4 h-4 ${loadingMyPreOrders ? 'animate-spin' : ''}`} />
+                    {loadingMyPreOrders ? <AppLoader className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
@@ -5793,7 +5790,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/60">
                 {loadingMyPreOrders && myPreOrders.length === 0 ? (
                   <div className="py-16 flex flex-col items-center gap-3 text-slate-500">
-                    <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                    <AppLoader className="w-12 h-12 text-indigo-500" />
                     <span className="text-sm font-semibold">Loading your pre-orders…</span>
                   </div>
                 ) : myPreOrdersError ? (
@@ -6188,7 +6185,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                   className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 hover:bg-blue-50/30 transition flex items-center gap-2.5 text-left shadow-2xs cursor-pointer disabled:opacity-60"
                 >
                   <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                    <RefreshCw className={`w-4 h-4 ${isRefreshingApp ? 'animate-spin text-blue-600' : ''}`} />
+                    {isRefreshingApp ? <AppLoader className="w-4 h-4 text-blue-600" /> : <RefreshCw className="w-4 h-4" />}
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-800 block truncate">Refresh App</span>
@@ -6262,7 +6259,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                      <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
+                      {isSyncing ? <AppLoader className="w-5 h-5" /> : <RefreshCw className="w-5 h-5" />}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -6635,7 +6632,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 transition cursor-pointer border border-slate-200"
                 title="Refresh Live Floating Stock"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingStock ? 'animate-spin text-blue-600' : ''}`} />
+                {isRefreshingStock ? <AppLoader className="w-3.5 h-3.5 text-blue-600" /> : <RefreshCw className="w-3.5 h-3.5" />}
               </button>
 
               <button
@@ -7557,7 +7554,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
               {loadingSalarySlip ? (
                 <div className="py-12 flex flex-col items-center justify-center text-slate-500 gap-2">
-                  <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
+                  <AppLoader className="w-12 h-12 text-blue-600" />
                   <span className="text-xs font-semibold">Calculating live route earnings &amp; attendance...</span>
                 </div>
               ) : !salarySlip ? (

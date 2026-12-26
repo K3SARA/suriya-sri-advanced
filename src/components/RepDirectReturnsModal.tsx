@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader } from './AppLoader';
 import {
   X,
   RotateCcw,
@@ -10,7 +11,6 @@ import {
   CheckCircle2,
   Receipt,
   ArrowRight,
-  Loader2,
   PackageCheck,
   History,
   Tag,
@@ -558,7 +558,7 @@ export const RepDirectReturnsModal: React.FC<RepDirectReturnsModalProps> = ({
 
               {loadingReturnables ? (
                 <div className="p-4 text-center bg-slate-50 border border-slate-100 rounded-2xl space-y-1">
-                  <Loader2 className="w-4 h-4 animate-spin mx-auto text-slate-500" />
+                  <AppLoader className="w-10 h-10 mx-auto text-[#0C3B9B]" />
                   <p className="text-xs text-slate-500">Loading purchase history...</p>
                 </div>
               ) : returnableProducts.length === 0 ? (

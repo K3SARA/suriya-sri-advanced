@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader } from './AppLoader';
 import {
   X,
   Printer,
   Bluetooth,
   Receipt,
   Check,
-  Loader2,
   Filter
 } from 'lucide-react';
 import { Order, Lorry, User, SystemSettings } from '../types';
@@ -260,7 +260,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
               title="Print via Bluetooth Thermal Printer"
             >
               {btLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <AppLoader className="w-3.5 h-3.5" />
               ) : (
                 <Bluetooth className="w-3.5 h-3.5" />
               )}
@@ -604,7 +604,7 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
               }`}
             >
               {btLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <AppLoader className="w-3.5 h-3.5" />
               ) : (
                 <Bluetooth className="w-3.5 h-3.5" />
               )}

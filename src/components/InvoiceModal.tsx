@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader } from './AppLoader';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -6,7 +7,6 @@ import {
   Bluetooth,
   FileText,
   Check,
-  Loader2,
   Smartphone,
   Settings,
   Ban
@@ -232,7 +232,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               title="Connect & Print directly to any Bluetooth thermal printer (ESC/POS)"
             >
               {btLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <AppLoader className="w-3.5 h-3.5" />
               ) : btSuccess ? (
                 <Check className="w-3.5 h-3.5 text-emerald-300" />
               ) : (
@@ -457,7 +457,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
               {loadingDetails && (
                 <div className="flex items-center justify-center gap-1.5 py-3 text-slate-500 font-sans">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0C3B9B]" />
+                  <AppLoader className="w-3.5 h-3.5 text-[#0C3B9B]" />
                   <span>Loading items...</span>
                 </div>
               )}
@@ -751,7 +751,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                     {loadingDetails && (
                       <tr>
                         <td colSpan={5} className="p-4 text-center text-slate-500">
-                          <Loader2 className="w-4 h-4 animate-spin inline-block mr-1.5 text-[#0C3B9B]" />
+                          <AppLoader className="w-4 h-4 inline-block mr-1.5 text-[#0C3B9B]" />
                           Loading bill line items...
                         </td>
                       </tr>

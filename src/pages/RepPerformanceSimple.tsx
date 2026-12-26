@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import { Award, Banknote, CreditCard, FileText, Receipt, RefreshCw, Users, Wallet } from 'lucide-react';
 import { ReportService } from '../services/api';
 import { RepOrderLog, RepPerformanceReport } from '../types';
@@ -95,7 +96,7 @@ export const RepPerformanceSimple: React.FC = () => {
           disabled={loading}
           className="self-start md:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          {loading ? <AppLoader className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />} Refresh
         </button>
       </div>
 
@@ -172,7 +173,7 @@ export const RepPerformanceSimple: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {reps.length === 0 && (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? 'Loading...' : 'No sales reps registered.'}</td></tr>
+                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? <LoadingBlock text="Loading..." className="py-2" /> : 'No sales reps registered.'}</td></tr>
               )}
               {reps.map(r => {
                 const sales = r.periodSales || 0;
@@ -253,7 +254,7 @@ export const RepPerformanceSimple: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleBills.length === 0 && (
-                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? 'Loading...' : 'No bills for this selection.'}</td></tr>
+                <tr><td colSpan={9} className="py-8 text-center text-slate-500">{loading ? <LoadingBlock text="Loading..." className="py-2" /> : 'No bills for this selection.'}</td></tr>
               )}
               {visibleBills.map(o => (
                 <tr key={o.orderId} className="hover:bg-slate-50/70">

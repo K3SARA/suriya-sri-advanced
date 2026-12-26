@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader } from './AppLoader';
 import {
   X,
   Bluetooth,
@@ -229,7 +230,7 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
               disabled={loading}
               className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-semibold cursor-pointer"
             >
-              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? <AppLoader className="w-3 h-3" /> : <RefreshCw className="w-3 h-3" />}
               <span>Refresh</span>
             </button>
           </div>
@@ -237,7 +238,7 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
           <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
             {loading ? (
               <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+                <AppLoader className="w-4 h-4 text-blue-600" />
                 <span>Scanning paired printers...</span>
               </div>
             ) : devices.length === 0 ? (
@@ -337,7 +338,7 @@ export const BluetoothPrinterModal: React.FC<BluetoothPrinterModalProps> = ({
           >
             {printing ? (
               <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <AppLoader className="w-3.5 h-3.5" />
                 <span>Connecting &amp; Printing...</span>
               </>
             ) : (

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader } from './AppLoader';
 import { X, Check, MapPin, Crosshair } from 'lucide-react';
 import { Customer, Route } from '../types';
 import { CustomerService, RouteService } from '../services/api';
@@ -283,7 +284,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                 disabled={locating}
                 className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs hover:bg-blue-50 transition flex items-center gap-1"
               >
-                <Crosshair className={`w-3 h-3 ${locating ? 'animate-spin text-blue-600' : ''}`} />
+                {locating ? <AppLoader className="w-3 h-3 text-blue-600" /> : <Crosshair className="w-3 h-3" />}
                 {locating ? 'Finding location...' : 'Use my location'}
               </button>
             </div>

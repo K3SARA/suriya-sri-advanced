@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { AppLoader } from './AppLoader';
 import { 
   X, 
   Upload, 
@@ -544,7 +545,7 @@ export const CsvProductImportModal: React.FC<CsvProductImportModalProps> = ({
             >
               {isSubmitting ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <AppLoader className="w-4 h-4" />
                   Importing Products...
                 </>
               ) : (

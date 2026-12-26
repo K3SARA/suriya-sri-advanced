@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import { Capacitor } from '@capacitor/core';
 import {
   Lock,
@@ -227,7 +228,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 <span>Select Your Lorry</span>
               </label>
               {loadingLorries ? (
-                <div className="py-3 text-center text-xs text-slate-500">Loading lorries...</div>
+                <LoadingBlock text="Loading lorries..." className="py-3" loaderClassName="w-8 h-8 text-[#0C3B9B]" />
               ) : lorriesList.length === 0 ? (
                 <div className="py-3 text-center text-xs text-slate-500">No lorries found. Add a lorry in Settings first.</div>
               ) : (
@@ -506,7 +507,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 disabled={testingConnection}
                 className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${testingConnection ? 'animate-spin' : ''}`} />
+                {testingConnection ? <AppLoader className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 <span>{testingConnection ? 'Testing...' : 'Test Connection'}</span>
               </button>
 

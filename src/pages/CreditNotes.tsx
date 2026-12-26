@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import {
   FileMinus,
   Plus,
@@ -367,7 +368,7 @@ export const CreditNotes: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <button onClick={loadNotes} className="p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50" title="Refresh">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? <AppLoader className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
           </button>
           <button onClick={openNew} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 shadow-sm">
             <Plus className="w-4 h-4" /> New credit note
@@ -416,7 +417,7 @@ export const CreditNotes: React.FC = () => {
       {/* List */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         {loading && notes.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">Loading…</div>
+          <LoadingBlock text="Loading…" className="p-10" />
         ) : filteredNotes.length === 0 ? (
           <div className="p-10 text-center">
             <FileMinus className="w-10 h-10 text-slate-300 mx-auto" />

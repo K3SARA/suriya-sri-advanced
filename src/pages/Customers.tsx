@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { LoadingBlock } from '../components/AppLoader';
 import { 
   Plus, 
   Search, 
@@ -529,7 +530,7 @@ export const Customers: React.FC<{ onViewInvoice?: (order: Order) => void }> = (
               {/* Tab Content */}
               <div className="py-4">
                 {loadingHistory ? (
-                  <div className="py-12 text-center text-xs text-slate-500">Loading history records...</div>
+                  <LoadingBlock text="Loading history records..." className="py-12" />
                 ) : historyTab === 'BOTTLES' ? (
                   <div className="space-y-3">
                     <div className="p-3.5 rounded-2xl bg-cyan-50/70 border border-cyan-200 flex items-center justify-between">

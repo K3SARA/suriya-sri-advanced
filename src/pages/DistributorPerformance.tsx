@@ -1,4 +1,5 @@
 import { executeSystemPrint } from '../utils/bluetoothPrinter';
+import { AppLoader } from '../components/AppLoader';
 import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
@@ -96,7 +97,7 @@ export const DistributorPerformance: React.FC = () => {
   if (loading && !data) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[500px] text-slate-500">
-        <RefreshCw className="w-8 h-8 animate-spin text-blue-600 mb-3" />
+        <AppLoader className="w-14 h-14 text-[#0C3B9B] mb-3" />
         <p className="text-sm font-semibold tracking-wide text-slate-700">Loading sales performance...</p>
         <p className="text-xs text-slate-500 mt-1">Calculating sales velocity, targets, and territory metrics</p>
       </div>
@@ -175,7 +176,7 @@ export const DistributorPerformance: React.FC = () => {
             className="p-2 text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-2xl hover:bg-slate-50 transition shadow-2xs disabled:opacity-50"
             title="Refresh Live Data"
           >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
+            {refreshing ? <AppLoader className="w-4 h-4 text-blue-600" /> : <RefreshCw className="w-4 h-4" />}
           </button>
 
           {/* Print Report Button */}

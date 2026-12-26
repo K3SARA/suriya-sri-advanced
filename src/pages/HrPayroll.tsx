@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import {
   Users,
   Calendar,
@@ -443,7 +444,7 @@ export const HrPayroll: React.FC = () => {
                 className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
                 title="Automatically detect and import Sales Reps & Lorry Drivers from fleet"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncingStaff ? 'animate-spin' : ''}`} />
+                {syncingStaff ? <AppLoader className="w-3.5 h-3.5 text-blue-600" /> : <RefreshCw className="w-3.5 h-3.5 text-blue-600" />}
                 <span>Sync Fleet & Reps</span>
               </button>
 
@@ -474,7 +475,7 @@ export const HrPayroll: React.FC = () => {
                 disabled={attendanceSaving}
                 className="flex items-center gap-1.5 px-4 py-2 bg-[#0071E3] hover:bg-blue-600 text-white rounded-xl text-xs font-semibold shadow-xs transition disabled:opacity-50 cursor-pointer"
               >
-                {attendanceSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                {attendanceSaving ? <AppLoader className="w-4 h-4" /> : <Check className="w-4 h-4" />}
                 <span>Save Attendance</span>
               </button>
             </div>
@@ -638,7 +639,7 @@ export const HrPayroll: React.FC = () => {
               disabled={syncingStaff}
               className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-semibold shadow-2xs transition cursor-pointer self-start sm:self-auto"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncingStaff ? 'animate-spin' : ''}`} />
+              {syncingStaff ? <AppLoader className="w-3.5 h-3.5 text-blue-600" /> : <RefreshCw className="w-3.5 h-3.5 text-blue-600" />}
               <span>{syncingStaff ? 'Syncing...' : 'Sync Now'}</span>
             </button>
           </div>
@@ -846,7 +847,7 @@ export const HrPayroll: React.FC = () => {
                 disabled={attendanceSaving}
                 className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0071E3] hover:bg-blue-600 text-white rounded-xl text-xs font-semibold shadow-xs transition disabled:opacity-50 cursor-pointer"
               >
-                {attendanceSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                {attendanceSaving ? <AppLoader className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                 <span>Save Attendance</span>
               </button>
             </div>
@@ -1455,7 +1456,7 @@ export const HrPayroll: React.FC = () => {
 
               <div className="p-5 overflow-y-auto flex-1">
                 {timesheetModal.loading ? (
-                  <div className="py-10 text-center text-xs text-slate-500">Loading attendance...</div>
+                  <LoadingBlock text="Loading attendance..." className="py-10" />
                 ) : timesheetView === 'calendar' ? (
                   <div className="space-y-3">
                     {/* Weekday Headers */}
@@ -2267,7 +2268,7 @@ const RunPayrollModal: React.FC<RunPayrollModalProps> = ({
 
           {loadingPreview ? (
             <div className="py-12 text-center text-slate-500">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-500 mb-2" />
+              <AppLoader className="w-12 h-12 mx-auto text-blue-600 mb-2" />
               <p className="text-xs font-medium">Calculating payroll breakdown...</p>
             </div>
           ) : preview ? (

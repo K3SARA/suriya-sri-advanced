@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { LoadingBlock } from '../components/AppLoader';
 import {
   TrendingUp,
   TrendingDown,
@@ -202,10 +203,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   if (loading && !stats) {
     return (
-      <div className="flex h-full items-center justify-center text-slate-500 font-medium">
-        <RefreshCw className="w-5 h-5 animate-spin mr-2" />
-        Syncing with Offline Database...
-      </div>
+      <LoadingBlock text="Syncing with Offline Database..." className="h-full" loaderClassName="w-14 h-14 text-[#0C3B9B]" />
     );
   }
 

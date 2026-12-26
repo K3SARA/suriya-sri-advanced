@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AppLoader } from './AppLoader';
 import { Customer } from '../types';
 import { CustomerService } from '../services/api';
 import { ShieldAlert, Lock, Delete, CheckCircle2, DollarSign, X, AlertTriangle, KeyRound } from 'lucide-react';
@@ -252,7 +253,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
               >
                 {verifying ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <AppLoader className="w-4 h-4 text-white" />
                     <span>Verifying Passcode...</span>
                   </>
                 ) : (

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AppLoader } from '../components/AppLoader';
 import {
   Building2,
   Package,
@@ -236,7 +237,7 @@ export const SupplierPortal: React.FC<SupplierPortalProps> = ({ user, onLogout }
             className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer"
             title="Refresh"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? <AppLoader className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
           </button>
 
           <div className="h-4 w-px bg-slate-800 mx-1 hidden sm:block" />
@@ -897,7 +898,7 @@ export const SupplierPortal: React.FC<SupplierPortalProps> = ({ user, onLogout }
                 >
                   {submittingDispatch ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <AppLoader className="w-4 h-4 text-white" />
                       <span>Dispatching Stock to Distributor...</span>
                     </>
                   ) : (
@@ -1045,7 +1046,7 @@ export const SupplierPortal: React.FC<SupplierPortalProps> = ({ user, onLogout }
                 >
                   {submittingProduct ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <AppLoader className="w-4 h-4 text-white" />
                       <span>Saving Product to Brand...</span>
                     </>
                   ) : (

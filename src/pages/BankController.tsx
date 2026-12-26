@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader } from '../components/AppLoader';
 import {
   Landmark,
   Plus,
@@ -404,7 +405,7 @@ export const BankController: React.FC = () => {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center space-y-3">
-          <Landmark className="w-10 h-10 text-slate-300 mx-auto animate-pulse" />
+          <AppLoader className="w-14 h-14 text-[#0C3B9B] mx-auto" />
           <p className="text-sm text-slate-500 font-medium">Loading bank data…</p>
         </div>
       </div>
@@ -433,7 +434,7 @@ export const BankController: React.FC = () => {
         <div className="flex gap-2">
           <button onClick={() => loadAll(true)} disabled={refreshing}
             className="p-2.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 transition">
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? <AppLoader className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
           </button>
           <button onClick={() => { setShowAddTxn(true); setTxnAccountId(undefined); }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0C3B9B] text-white text-sm font-bold hover:bg-[#0A3386] transition shadow-sm shadow-blue-900/20">

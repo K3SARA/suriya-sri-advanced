@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AppLoader, LoadingBlock } from '../components/AppLoader';
 import {
   Truck,
   Search,
@@ -12,7 +13,6 @@ import {
   PackageCheck,
   Eye,
   EyeOff,
-  Loader2,
   AlertCircle,
   RotateCcw,
   ArrowDownToLine,
@@ -470,7 +470,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-6">
         {loading ? (
           <div className="py-20 text-center text-slate-500 text-sm flex flex-col items-center gap-2">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            <AppLoader className="w-12 h-12 text-blue-600" />
             <span>Loading lorry deliveries...</span>
           </div>
         ) : !selectedCustomer ? (
@@ -1081,7 +1081,7 @@ export const LorryDeliveryPortal: React.FC<LorryDeliveryPortalProps> = ({ user, 
 
             <div className="p-4 space-y-2.5 overflow-y-auto flex-1 bg-slate-50/50">
               {loadingReturnables ? (
-                <div className="py-10 text-center text-xs text-slate-500">Loading billed items...</div>
+                <LoadingBlock text="Loading billed items..." className="py-10" />
               ) : returnables.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500">
                   No returnable billed items found for this customer.

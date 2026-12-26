@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { X, Printer, CheckCircle2, Bluetooth, Loader2, Check } from 'lucide-react';
+import { AppLoader } from './AppLoader';
+import { X, Printer, CheckCircle2, Bluetooth, Check } from 'lucide-react';
 import { CustomerPayment, Customer } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 import {
@@ -255,7 +256,7 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
             className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {btLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <AppLoader className="w-3.5 h-3.5" />
             ) : (
               <Bluetooth className="w-3.5 h-3.5" />
             )}

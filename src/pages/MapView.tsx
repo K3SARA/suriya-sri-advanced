@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { AppLoader } from '../components/AppLoader';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -826,7 +827,7 @@ export const MapView: React.FC<MapViewProps> = ({
             title={`Refresh GPS (Auto-refreshes every 15s)`}
             className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#0071E3]' : ''}`} />
+            {loading ? <AppLoader className="w-4 h-4 text-[#0071E3]" /> : <RefreshCw className="w-4 h-4" />}
           </button>
         </div>
       </header>

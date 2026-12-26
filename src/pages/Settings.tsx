@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { LoadingBlock } from '../components/AppLoader';
 import {
   Truck,
   Building2,
@@ -482,10 +483,7 @@ export const Settings: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-slate-500 font-medium">
-        <RefreshCw className="w-5 h-5 animate-spin mr-2" />
-        Loading Settings Console...
-      </div>
+      <LoadingBlock text="Loading Settings Console..." className="h-full" loaderClassName="w-14 h-14 text-[#0C3B9B]" />
     );
   }
 
