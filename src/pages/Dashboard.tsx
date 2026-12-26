@@ -11,6 +11,7 @@ import {
   ArrowRight,
   RefreshCw,
   Wallet,
+  Landmark,
   Calendar,
   Users,
   Clock
@@ -399,8 +400,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Clean Minimal Financial Metric Cards */}
       {stats && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 sm:gap-5">
+          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition lg:col-span-2">
             <div className="flex items-center justify-between text-slate-500 mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {getPresetLabel()} Sales
@@ -408,7 +409,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="flex items-center gap-2">
                 {stats.ordersTodayCount > 0 && (
                   <span className="text-xs font-bold px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md">
-                    {stats.ordersTodayCount} bills
+                    {stats.ordersTodayCount} {stats.ordersTodayCount === 1 ? 'bill' : 'bills'}
                   </span>
                 )}
                 <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
@@ -421,7 +422,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
+          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition lg:col-span-2">
             <div className="flex items-center justify-between text-slate-500 mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {getPresetLabel()} Cash Handover
@@ -435,7 +436,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
+          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition lg:col-span-2" title="Cheques taken for these bills (with the bill or put against it later), not counting bounced cheques">
+            <div className="flex items-center justify-between text-slate-500 mb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                {getPresetLabel()} Cheques
+              </span>
+              <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+                <Landmark className="w-4.5 h-4.5" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-indigo-600 font-mono mt-1">
+              {formatMoney(stats.chequesToday || 0)}
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition lg:col-span-3">
             <div className="flex items-center justify-between text-slate-500 mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {getPresetLabel()} Expenses
@@ -459,7 +474,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition">
+          <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-2xs hover:shadow-sm transition sm:col-span-2 lg:col-span-3">
             <div className="flex items-center justify-between text-slate-500 mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Total Receivables

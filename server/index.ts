@@ -10950,7 +10950,8 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
           lorry: true,
           route: true,
           items: { include: { product: true } },
-          returns: { include: { product: true } }
+          returns: { include: { product: true } },
+          allocations: { select: { amount: true, payment: { select: { paymentMethod: true, chequeStatus: true } } } }
         },
         orderBy: { createdAt: 'desc' }
       }),
@@ -11004,7 +11005,16 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
     const validOrders = (periodOrders as any[]).filter((o: any) => o.status !== 'CANCELLED');
     const revenueToday = validOrders.reduce((acc: number, order: any) => acc + order.netTotal, 0);
     const cashToday = validOrders.reduce((acc: number, order: any) => acc + (order.cashReceived || 0), 0);
-    const chequesToday = validOrders.filter((o: any) => o.paymentMethod === 'CHEQUE').reduce((acc: number, order: any) => acc + order.netTotal, 0);
+    // Cheques for these bills: taken with the bill or put against it afterwards (bounced ones left out),
+    // so sales = cash + cheques + what is still owed or paid other ways on them
+    const chequesToday = validOrders.reduce((acc: number, o: any) => {
+      const onBill = (o.allocations || [])
+        .filter((a: any) => a.payment?.paymentMethod === 'CHEQUE' && a.payment?.chequeStatus !== 'BOUNCED')
+        .reduce((s: number, a: any) => s + a.amount, 0);
+      // older cheque bills may have no cheque receipt linked
+      const cheque = onBill > 0 ? onBill : (o.paymentMethod === 'CHEQUE' ? o.netTotal : 0);
+      return acc + Math.min(o.netTotal, cheque);
+    }, 0);
     const creditToday = validOrders.reduce((acc: number, order: any) => {
       if (order.paymentMethod === 'CHEQUE') return acc;
       return acc + (order.balanceAmount !== undefined ? order.balanceAmount : Math.max(0, order.netTotal - (order.cashReceived || 0)));
