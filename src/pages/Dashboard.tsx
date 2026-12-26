@@ -17,6 +17,7 @@ import {
   Clock
 } from 'lucide-react';
 import { ReportService, PreOrderService } from '../services/api';
+import { printHtml } from '../utils/printHtml';
 import { DashboardStats, Order } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 import { DateRangeFilter, DatePreset } from '../components/DateRangeFilter';
@@ -103,6 +104,100 @@ export const Dashboard: React.FC<DashboardProps> = ({
       default:
         return 'Period';
     }
+  };
+
+  // Printed summary: the figures and every bill of the chosen period
+  const printSummary = () => {
+    if (!stats) return;
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+    const day = (d: Date) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Colombo' });
+    const from = dateRange.from ? new Date(dateRange.from) : new Date();
+    const to = dateRange.to ? new Date(dateRange.to) : from;
+    const period = day(from) === day(to) ? day(from) : `${day(from)} to ${day(to)}`;
+    const bills = stats.periodBills || [];
+    const live = bills.filter(b => b.status !== 'CANCELLED');
+    const sum = (k: 'netTotal' | 'cash' | 'cheque' | 'balance') => live.reduce((a, b) => a + (b[k] || 0), 0);
+    const rows = bills.map((b, i) => {
+      const at = new Date(b.createdAt);
+      const cancelled = b.status === 'CANCELLED';
+      return `<tr class="${cancelled ? 'x' : ''}">
+        <td class="c">${i + 1}</td>
+        <td class="m">${esc(b.orderNumber)}${b.paperBillNumber ? `<br/><small>Slip ${esc(b.paperBillNumber)}</small>` : ''}</td>
+        <td>${day(at)}<br/><small>${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Colombo' })}</small></td>
+        <td>${b.lorry ? `${esc(b.lorry.vehicleNumber)}<br/><small>${esc(b.lorry.driverName)}</small>` : 'Warehouse Counter'}</td>
+        <td>${esc(b.customer?.name)}<br/><small>${esc(b.customer?.city)}</small></td>
+        <td class="r${cancelled ? ' s' : ''}">${formatMoney(b.netTotal)}</td>
+        <td class="r">${cancelled ? '' : formatMoney(b.cash)}</td>
+        <td class="r">${cancelled ? '' : formatMoney(b.cheque)}</td>
+        <td class="r">${cancelled ? '' : formatMoney(b.balance)}</td>
+        <td>${cancelled ? '<strong>CANCELLED</strong>' : `${esc(b.paymentMethod)} &bull; ${esc(b.paymentStatus)}`}</td>
+      </tr>`;
+    }).join('');
+    const label = getPresetLabel();
+    printHtml(`
+      <html>
+        <head>
+          <title>${esc(label)} Sales Summary - ${esc(period)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 20px; color: #0f172a; font-size: 11px; }
+            .header { display: flex; align-items: center; border: 1px solid #cbd5e1; padding: 10px 14px; margin-bottom: 12px; }
+            .header img { width: 46px; height: 46px; object-fit: contain; }
+            .header-center { flex: 1; text-align: center; }
+            .header-center h1 { margin: 0; font-size: 15px; }
+            .header-center p { margin: 2px 0; font-size: 10px; color: #334155; }
+            .title { text-align: center; font-size: 14px; font-weight: bold; letter-spacing: 1px; margin: 6px 0 2px; }
+            .period { text-align: center; font-size: 11px; margin-bottom: 10px; }
+            .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
+            .tile { border: 1px solid #1e293b; border-radius: 6px; padding: 6px 8px; }
+            .tile span { display: block; font-size: 9px; text-transform: uppercase; color: #334155; }
+            .tile strong { display: block; font-size: 13px; font-family: monospace; margin-top: 2px; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #1e293b; padding: 4px 6px; text-align: left; vertical-align: top; }
+            th { background: #f8fafc; font-size: 9px; text-transform: uppercase; }
+            small { color: #475569; }
+            .c { text-align: center; } .r { text-align: right; font-family: monospace; white-space: nowrap; } .m { font-family: monospace; white-space: nowrap; }
+            .x td { color: #64748b; } .s { text-decoration: line-through; }
+            .total td { font-weight: bold; background: #f1f5f9; }
+            .note { margin-top: 8px; font-size: 10px; color: #334155; }
+            .footer { margin-top: 18px; text-align: center; font-size: 9px; color: #64748b; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <img src="${window.location.origin}/pepsi-logo.png" alt="" />
+            <div class="header-center">
+              <h1>SURIYA SRI HOLDINGS PVT LTD</h1>
+              <p>431 MADAWALA ROAD, NAWAYALATHENNA KATUGASTOTA</p>
+              <p>Tel: 077 022 2802 / 077 161 6370 / 075 777 8222</p>
+            </div>
+          </div>
+          <div class="title">SALES SUMMARY</div>
+          <div class="period">${esc(label)} &bull; ${esc(period)}</div>
+          <div class="tiles">
+            <div class="tile"><span>Sales (${stats.ordersTodayCount} ${stats.ordersTodayCount === 1 ? 'bill' : 'bills'})</span><strong>${formatMoney(stats.revenueToday)}</strong></div>
+            <div class="tile"><span>Cash handover</span><strong>${formatMoney(stats.cashToday)}</strong></div>
+            <div class="tile"><span>Cheques</span><strong>${formatMoney(stats.chequesToday || 0)}</strong></div>
+            <div class="tile"><span>Expenses</span><strong>${formatMoney(stats.expensesToday || 0)}</strong></div>
+            <div class="tile"><span>Total receivables*</span><strong>${formatMoney(stats.totalOutstanding)}</strong></div>
+          </div>
+          <table>
+            <thead><tr>
+              <th class="c">#</th><th>Bill #</th><th>Date &amp; time</th><th>Lorry / driver</th><th>Shop</th>
+              <th class="r">Net total</th><th class="r">Cash</th><th class="r">Cheque</th><th class="r">Balance</th><th>Payment</th>
+            </tr></thead>
+            <tbody>
+              ${rows || '<tr><td colspan="10" class="c">No bills in this period.</td></tr>'}
+              <tr class="total"><td colspan="5" class="r">TOTAL (${live.length} ${live.length === 1 ? 'bill' : 'bills'}, cancelled not counted)</td>
+                <td class="r">${formatMoney(sum('netTotal'))}</td><td class="r">${formatMoney(sum('cash'))}</td>
+                <td class="r">${formatMoney(sum('cheque'))}</td><td class="r">${formatMoney(sum('balance'))}</td><td></td></tr>
+            </tbody>
+          </table>
+          <div class="note">* Total receivables: what all shops owe now, from any day. Balance: still owed on each bill now.
+            Printed ${esc(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Colombo' }))}.</div>
+          <div class="footer">Powered by J&amp;co Software Solutions - 0770654279</div>
+        </body>
+      </html>
+    `);
   };
 
   if (loading && !stats) {
@@ -497,15 +592,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <h2 className="text-base font-bold text-slate-900">
               {getPresetLabel()} Sales Bills
             </h2>
-            {onNavigateToBillEntry && (
-            <button
-              onClick={onNavigateToBillEntry}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
-            >
-              Enter More Bills <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-            )}
+            <div className="flex items-center gap-4">
+              <button
+                onClick={printSummary}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition inline-flex items-center gap-1.5"
+                title="Print the figures and every bill of this period"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print
+              </button>
+              {onNavigateToBillEntry && (
+              <button
+                onClick={onNavigateToBillEntry}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              >
+                Enter More Bills <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              )}
+            </div>
           </div>
+          {(stats.periodBills?.length || 0) > stats.recentOrders.length && (
+            <p className="px-6 py-2 text-xs text-slate-500 bg-slate-50 border-b border-slate-100">
+              Showing the latest {stats.recentOrders.length} of {stats.periodBills!.length} bills. Print shows them all.
+            </p>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

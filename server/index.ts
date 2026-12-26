@@ -11007,14 +11007,15 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
     const cashToday = validOrders.reduce((acc: number, order: any) => acc + (order.cashReceived || 0), 0);
     // Cheques for these bills: taken with the bill or put against it afterwards (bounced ones left out),
     // so sales = cash + cheques + what is still owed or paid other ways on them
-    const chequesToday = validOrders.reduce((acc: number, o: any) => {
+    const chequeOnBill = (o: any) => {
       const onBill = (o.allocations || [])
         .filter((a: any) => a.payment?.paymentMethod === 'CHEQUE' && a.payment?.chequeStatus !== 'BOUNCED')
         .reduce((s: number, a: any) => s + a.amount, 0);
       // older cheque bills may have no cheque receipt linked
       const cheque = onBill > 0 ? onBill : (o.paymentMethod === 'CHEQUE' ? o.netTotal : 0);
-      return acc + Math.min(o.netTotal, cheque);
-    }, 0);
+      return Math.min(o.netTotal, cheque);
+    };
+    const chequesToday = validOrders.reduce((acc: number, o: any) => acc + chequeOnBill(o), 0);
     const creditToday = validOrders.reduce((acc: number, order: any) => {
       if (order.paymentMethod === 'CHEQUE') return acc;
       return acc + (order.balanceAmount !== undefined ? order.balanceAmount : Math.max(0, order.netTotal - (order.cashReceived || 0)));
@@ -11115,6 +11116,22 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
       fleetStatus,
       repLiveStatus,
       recentOrders: periodOrders.slice(0, 15),
+      // Every bill of the period, short form, for the printed summary
+      periodBills: (periodOrders as any[]).map((o: any) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        paperBillNumber: o.paperBillNumber || null,
+        createdAt: o.createdAt,
+        status: o.status,
+        paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        netTotal: o.netTotal,
+        cash: o.status === 'CANCELLED' ? 0 : Math.min(o.netTotal, o.cashReceived || 0),
+        cheque: o.status === 'CANCELLED' ? 0 : chequeOnBill(o),
+        balance: o.status === 'CANCELLED' ? 0 : Math.max(0, o.balanceAmount ?? 0),
+        customer: o.customer ? { name: o.customer.name, city: o.customer.city } : null,
+        lorry: o.lorry ? { vehicleNumber: o.lorry.vehicleNumber, driverName: o.lorry.driverName } : null
+      })),
       lowStockItems: lowStockProducts.slice(0, 5),
       period: {
         from: startDate.toISOString(),

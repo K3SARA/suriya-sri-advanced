@@ -479,6 +479,12 @@ export interface DashboardStats {
   fleetStatus: FleetLorryStatus[];
   repLiveStatus?: RepLiveStatus[];
   recentOrders: Order[];
+  // Every bill of the period in short form (for the printed summary)
+  periodBills?: {
+    id: string; orderNumber: string; paperBillNumber?: string | null; createdAt: string; status: string;
+    paymentMethod: string; paymentStatus: string; netTotal: number; cash: number; cheque: number; balance: number;
+    customer: { name: string; city?: string | null } | null; lorry: { vehicleNumber: string; driverName?: string | null } | null;
+  }[];
   lowStockItems: Product[];
 }
 
