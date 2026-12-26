@@ -9410,7 +9410,12 @@ async function cancelBillInTx(tx: any, existing: any, cancellationNotes: string[
     const p: any = alloc.payment;
     const bounced = p.paymentMethod === 'CHEQUE' && p.chequeStatus === 'BOUNCED';
     if (!bounced) liveAllocated += alloc.amount;
-    const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && p.notes.endsWith(`Payment for ${existing.orderNumber}`);
+    // The cheque taken with the bill itself: route/counter bills note "... Payment for <bill>",
+    // pre-order bills note "Cheque for bill <bill> (Pre-Order ...)".
+    const isBillCheque = p.paymentMethod === 'CHEQUE' && typeof p.notes === 'string' && (
+      p.notes.endsWith(`Payment for ${existing.orderNumber}`) ||
+      p.notes.startsWith(`Cheque for bill ${existing.orderNumber} (Pre-Order `)
+    );
     if (isBillCheque) {
       billTimeCheque += alloc.amount;
       if (!p.chequeStatus || p.chequeStatus === 'PENDING' || p.chequeStatus === 'DEPOSITED') {
