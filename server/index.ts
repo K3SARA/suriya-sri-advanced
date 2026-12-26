@@ -10613,9 +10613,35 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
 
       // Generate Sales Order (Bill) if at least 1 unit was delivered and not already linked
       let createdOrder: any = null;
+      // A pre-order whose delivery was changed (its earlier bill cancelled from Confirmed History)
+      // keeps the date of its first delivery, so the new bill sits on that day's dashboard and reports.
+      const earlierBills = await tx.order.findMany({
+        where: { customerId: po.customerId, status: 'CANCELLED', notes: { startsWith: `Generated from Pre-Order ${po.preOrderNumber}` } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, orderNumber: true, createdAt: true, notes: true }
+      });
+      const ownBills = earlierBills.filter(b => {
+        const head = `Generated from Pre-Order ${po.preOrderNumber}`;
+        return b.notes === head || (b.notes || '').startsWith(head + ' ');
+      });
+      const firstBill = ownBills[0];
+      const billDate = firstBill ? firstBill.createdAt : new Date();
+
       if (deliveredOrderItems.length > 0 && !po.fulfilledOrderId) {
-        const dateStr = slDateCompact();
-        const orderNumber = await nextSequence(tx.order, 'orderNumber', `ORD-${dateStr}-`, 4);
+        const dateStr = slDateCompact(billDate);
+        // The changed bill keeps its bill number: the cancelled copy that holds it becomes "<number>-C1" (C2, ...).
+        const firstNumber = firstBill ? firstBill.orderNumber.replace(/-C\d+$/, '') : '';
+        const numberHolder = ownBills.find(b => b.orderNumber === firstNumber);
+        let orderNumber: string;
+        if (numberHolder) {
+          orderNumber = numberHolder.orderNumber;
+          const copies = ownBills.filter(b => b.orderNumber.startsWith(orderNumber + '-C')).length;
+          const oldName = `${orderNumber}-C${copies + 1}`;
+          await tx.order.update({ where: { id: numberHolder.id }, data: { orderNumber: oldName } });
+          await tx.stockMovement.updateMany({ where: { referenceId: orderNumber }, data: { referenceId: oldName } });
+        } else {
+          orderNumber = await nextSequence(tx.order, 'orderNumber', `ORD-${dateStr}-`, 4);
+        }
 
         const itemsSubtotal = netTotal;
         const billDiscPct = po.discountPercentage || 0;
@@ -10660,7 +10686,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
             paidAmount: paid,
             balanceAmount: balance,
             notes: `Generated from Pre-Order ${po.preOrderNumber}${notes ? ` | ${notes}` : ''}`,
-            deliveredAt: new Date(),
+            createdAt: billDate,
+            deliveredAt: billDate,
             items: {
               create: deliveredOrderItems
             }
@@ -10745,8 +10772,8 @@ app.post('/api/pre-orders/:id/confirm', async (req: Request, res: Response) => {
         data: {
           status: 'FULFILLED',
           fulfilledOrderId: createdOrder ? createdOrder.id : po.fulfilledOrderId,
-          confirmedAt: new Date(),
-          fulfilledAt: new Date(),
+          confirmedAt: billDate,
+          fulfilledAt: billDate,
           confirmedBy: confirmedBy || 'Evening Check',
           notes: po.notes ? `${po.notes} | ${confirmNote}` : confirmNote
         },
