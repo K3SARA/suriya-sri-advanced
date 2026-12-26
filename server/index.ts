@@ -11707,11 +11707,14 @@ app.get('/api/reports/route-sales', async (req: Request, res: Response) => {
       );
 
       const totalSales = routeOrders.reduce((acc, o) => acc + (o.netTotal || 0), 0);
-      const totalCash = routeOrders.reduce((acc, o) => acc + (o.cashReceived || 0), 0);
-      const totalCredit = routeOrders.reduce((acc, o) => acc + Math.max(0, (o.netTotal || 0) - (o.cashReceived || 0)), 0);
+      // Same split as the other reports: a cheque bill is not credit
+      const splits = routeOrders.map(o => splitBillPayment(o));
+      const totalCash = splits.reduce((acc, s) => acc + s.cash, 0);
+      const totalCheque = splits.reduce((acc, s) => acc + s.cheque, 0);
+      const totalCredit = splits.reduce((acc, s) => acc + s.credit, 0);
       const totalBills = routeOrders.length;
-      const cashBillsCount = routeOrders.filter(o => (o.cashReceived || 0) >= (o.netTotal || 0)).length;
-      const creditBillsCount = routeOrders.filter(o => (o.cashReceived || 0) < (o.netTotal || 0)).length;
+      const cashBillsCount = splits.filter(s => s.billType === 'CASH').length;
+      const creditBillsCount = splits.filter(s => s.billType === 'CREDIT' || s.billType === 'PARTIAL').length;
 
       return {
         id: r.id,
@@ -11725,6 +11728,7 @@ app.get('/api/reports/route-sales', async (req: Request, res: Response) => {
         creditBillsCount,
         totalSales,
         totalCash,
+        totalCheque,
         totalCredit
       };
     });
@@ -11772,7 +11776,9 @@ app.get('/api/reports/sales-summary', async (req: Request, res: Response) => {
     const totalGross = validOrders.reduce((acc, o) => acc + o.subtotal, 0);
     const totalDiscounts = validOrders.reduce((acc, o) => acc + o.discountAmount, 0);
     const totalNet = validOrders.reduce((acc, o) => acc + o.netTotal, 0);
-    const totalCash = validOrders.reduce((acc, o) => acc + o.cashReceived, 0);
+    const splitAll = validOrders.map(o => splitBillPayment(o));
+    const totalCash = splitAll.reduce((acc, s) => acc + s.cash, 0);
+    const totalCheque = splitAll.reduce((acc, s) => acc + s.cheque, 0);
 
     res.json({
       from: startDate.toISOString(),
@@ -11782,7 +11788,8 @@ app.get('/api/reports/sales-summary', async (req: Request, res: Response) => {
       totalDiscounts,
       totalNet,
       totalCash,
-      totalCredit: totalNet - totalCash,
+      totalCheque,
+      totalCredit: Math.max(0, totalNet - totalCash - totalCheque),
       orders
     });
   } catch (error: any) {

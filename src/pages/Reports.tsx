@@ -126,9 +126,9 @@ export const Reports: React.FC = () => {
         csvContent += `"${r.vehicleNumber || 'Warehouse'}","${r.driverName || 'Counter'}","${r.routeName || ''}","${r.orderNumber}","${r.paperBillNumber || ''}","${new Date(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}","${r.customerName}","${r.productName}","${r.sku}","${r.unit}","${r.returnType}",${r.quantity},${r.unitPrice},${r.total},"${r.reason || ''}"\n`;
       });
     } else if (activeTab === 'ROUTES') {
-      csvContent += 'Route Code,Route Name,Driver / Lorry,Customers,Total Bills,Total Sales,Cash Collected,Credit Given\n';
+      csvContent += 'Route Code,Route Name,Driver / Lorry,Customers,Total Bills,Total Sales,Cash Collected,Cheques,Credit Given\n';
       routeSummaries.forEach((r) => {
-        csvContent += `"${r.code}","${r.name}","${r.lorry?.vehicleNumber || ''}",${r.customerCount},${r.totalBills},${r.totalSales},${r.totalCash},${r.totalCredit}\n`;
+        csvContent += `"${r.code}","${r.name}","${r.lorry?.vehicleNumber || ''}",${r.customerCount},${r.totalBills},${r.totalSales},${r.totalCash},${r.totalCheque || 0},${r.totalCredit}\n`;
       });
     } else if (activeTab === 'SALES' && salesData?.orders) {
       csvContent += 'Bill Number,Paper Slip,Date,Client,Lorry,Subtotal,Discount,Net Total,Status\n';
@@ -1377,6 +1377,12 @@ export const Reports: React.FC = () => {
                           </span>
                         </div>
                       </div>
+                      {(route.totalCheque || 0) > 0 && (
+                        <div className="flex items-center justify-between text-xs px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-200/60 rounded-xl">
+                          <span className="font-bold uppercase tracking-wider text-indigo-800">Cheques</span>
+                          <span className="font-mono font-bold text-indigo-700">{formatMoney(route.totalCheque)}</span>
+                        </div>
+                      )}
 
                       {/* Visual Cash vs Credit Ratio Bar */}
                       <div className="space-y-1 pt-0.5">
@@ -1390,6 +1396,11 @@ export const Reports: React.FC = () => {
                             style={{ width: `${creditRatio}%` }}
                             className="h-full bg-amber-400 transition-all duration-300"
                             title={`Credit: ${Math.round(creditRatio)}%`}
+                          />
+                          <div
+                            style={{ width: `${route.totalSales > 0 ? ((route.totalCheque || 0) / route.totalSales) * 100 : 0}%` }}
+                            className="h-full bg-indigo-400 transition-all duration-300"
+                            title="Cheques"
                           />
                         </div>
                       </div>
