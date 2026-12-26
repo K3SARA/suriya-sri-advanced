@@ -1373,7 +1373,7 @@ export const Reports: React.FC = () => {
                             {formatMoney(route.totalCredit)}
                           </div>
                           <span className="text-xs text-amber-600/80 block font-medium">
-                            Pending credit
+                            On credit
                           </span>
                         </div>
                       </div>

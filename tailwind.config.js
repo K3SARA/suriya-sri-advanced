@@ -114,7 +114,7 @@ export default {
         },
       },
       animation: {
-        fadeIn: 'fadeIn 0.2s ease-out forwards',
+        fadeIn: 'fadeIn 0.2s ease-out',
         slideIn: 'slideIn 0.2s ease-out forwards',
         scaleIn: 'scaleIn 0.2s ease-out forwards',
         scaleUp: 'scaleUp 0.2s ease-out forwards',

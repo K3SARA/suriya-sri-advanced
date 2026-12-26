@@ -1784,8 +1784,8 @@ export const PreOrders: React.FC = () => {
               </button>
             </div>
 
-            <div className="overflow-y-auto flex-1">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-auto flex-1">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 sticky top-0">
                   <tr>
                     <th className="py-2.5 px-4">Item</th>

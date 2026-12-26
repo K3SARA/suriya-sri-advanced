@@ -608,16 +608,26 @@ async function nextReceiptNumber(db: { customerPayment: typeof prisma.customerPa
 // Re-run an operation when two requests picked the same new number at the same moment
 // (unique constraint P2002) or the database reported a write conflict (P2034).
 /** Combine lines for the same product (quantity and free quantity added), dropping empty lines. */
+// Add to a bill query so splitBillPayment can count the cheques put against the bill
+const BILL_CHEQUES_SELECT = { allocations: { select: { amount: true, payment: { select: { paymentMethod: true, chequeStatus: true } } } } } as const;
+
 /**
- * How one bill was paid, used by every report so the numbers always agree:
- * cheque = whole bill when paid by cheque; cash = cash taken (never more than the bill); credit = the rest.
+ * How one bill was paid, used by the dashboard and every report so the numbers always agree:
+ * cash = cash taken with the bill; cheque = cheques for the bill (taken with it or put against it
+ * later, bounced ones left out); credit = the rest. Bills loaded without their allocations (or
+ * older cheque bills with no cheque receipt) count a cheque bill as all cheque.
  */
-function splitBillPayment(o: { netTotal?: number | null; paymentMethod?: string | null; cashReceived?: number | null }) {
+function splitBillPayment(o: {
+  netTotal?: number | null; paymentMethod?: string | null; cashReceived?: number | null;
+  allocations?: { amount: number; payment?: { paymentMethod: string; chequeStatus?: string | null } | null }[];
+}) {
   const net = o.netTotal || 0;
-  const cheque = o.paymentMethod === 'CHEQUE' ? net : 0;
-  const cash = cheque > 0 ? 0 : Math.min(net, Math.max(0, o.cashReceived || 0));
+  const chequeAllocs = (o.allocations || []).filter(a => a.payment?.paymentMethod === 'CHEQUE');
+  const liveCheques = chequeAllocs.filter(a => a.payment?.chequeStatus !== 'BOUNCED').reduce((s, a) => s + a.amount, 0);
+  const cheque = Math.min(net, chequeAllocs.length > 0 ? liveCheques : (o.paymentMethod === 'CHEQUE' ? net : 0));
+  const cash = o.paymentMethod === 'CHEQUE' ? 0 : Math.min(net - cheque, Math.max(0, o.cashReceived || 0));
   const credit = Math.max(0, net - cash - cheque);
-  const billType = cheque > 0 ? 'CHEQUE' : credit <= 0.005 ? 'CASH' : cash > 0 ? 'PARTIAL' : 'CREDIT';
+  const billType = credit > 0.005 ? (cash > 0 || cheque > 0 ? 'PARTIAL' : 'CREDIT') : (cheque > cash ? 'CHEQUE' : 'CASH');
   return { cash, cheque, credit, billType };
 }
 
@@ -11007,14 +11017,7 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
     const cashToday = validOrders.reduce((acc: number, order: any) => acc + (order.cashReceived || 0), 0);
     // Cheques for these bills: taken with the bill or put against it afterwards (bounced ones left out),
     // so sales = cash + cheques + what is still owed or paid other ways on them
-    const chequeOnBill = (o: any) => {
-      const onBill = (o.allocations || [])
-        .filter((a: any) => a.payment?.paymentMethod === 'CHEQUE' && a.payment?.chequeStatus !== 'BOUNCED')
-        .reduce((s: number, a: any) => s + a.amount, 0);
-      // older cheque bills may have no cheque receipt linked
-      const cheque = onBill > 0 ? onBill : (o.paymentMethod === 'CHEQUE' ? o.netTotal : 0);
-      return Math.min(o.netTotal, cheque);
-    };
+    const chequeOnBill = (o: any) => splitBillPayment(o).cheque;
     const chequesToday = validOrders.reduce((acc: number, o: any) => acc + chequeOnBill(o), 0);
     const creditToday = validOrders.reduce((acc: number, order: any) => {
       if (order.paymentMethod === 'CHEQUE') return acc;
@@ -11126,7 +11129,7 @@ app.get('/api/reports/dashboard-stats', async (req: Request, res: Response) => {
         paymentMethod: o.paymentMethod,
         paymentStatus: o.paymentStatus,
         netTotal: o.netTotal,
-        cash: o.status === 'CANCELLED' ? 0 : Math.min(o.netTotal, o.cashReceived || 0),
+        cash: o.status === 'CANCELLED' ? 0 : splitBillPayment(o).cash,
         cheque: o.status === 'CANCELLED' ? 0 : chequeOnBill(o),
         balance: o.status === 'CANCELLED' ? 0 : Math.max(0, o.balanceAmount ?? 0),
         customer: o.customer ? { name: o.customer.name, city: o.customer.city } : null,
@@ -11178,7 +11181,8 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
           netTotal: true,
           cashReceived: true,
           paymentMethod: true,
-          createdAt: true
+          createdAt: true,
+          ...BILL_CHEQUES_SELECT
         }
       })
     ]);
@@ -11484,7 +11488,8 @@ app.get('/api/reports/rep-performance', async (req: Request, res: Response) => {
         where: orderWhere,
         include: {
           customer: true,
-          lorry: { include: { route: true } }
+          lorry: { include: { route: true } },
+          ...BILL_CHEQUES_SELECT
         },
         orderBy: { createdAt: 'desc' }
       }),
@@ -11690,7 +11695,8 @@ app.get('/api/reports/route-sales', async (req: Request, res: Response) => {
           netTotal: true,
           cashReceived: true,
           paymentMethod: true,
-          paymentStatus: true
+          paymentStatus: true,
+          ...BILL_CHEQUES_SELECT
         }
       })
     ]);
@@ -11767,7 +11773,8 @@ app.get('/api/reports/sales-summary', async (req: Request, res: Response) => {
         lorry: true,
         route: true,
         items: { include: { product: true } },
-        returns: { include: { product: true } }
+        returns: { include: { product: true } },
+        ...BILL_CHEQUES_SELECT
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -12276,7 +12283,8 @@ app.get('/api/analytics/distributor-performance', async (req: Request, res: Resp
           },
           customer: true,
           lorry: true,
-          route: true
+          route: true,
+          ...BILL_CHEQUES_SELECT
         },
         orderBy: { createdAt: 'asc' }
       }),
